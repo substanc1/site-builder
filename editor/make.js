@@ -18,6 +18,39 @@ const Make = (() => {
   function alone(p, i) {
     return DEV.every(v => { const H = eff(p.sections[i], v).h; if (over(p.sections[i], v).bg === 'transparent' || v === 'd' && p.sections[i].bg === 'transparent') return false; return p.sections[i].els.every(e => { if (!shown(e, v)) return true; const g = eff(e, v); return g.y > -CLEAN && g.y + g.h < H + CLEAN; }); });
   }
+  // Ни один соседний блок не заходит на этот своими слоями: иначе после замены фото или кнопка соседа легли бы на чужой блок.
+  function apart(p, i) {
+    return alone(p, i) && DEV.every(v => { const H = p.sections.map(s => over(s, v).hide ? 0 : eff(s, v).h), at = k => H.slice(0, k).reduce((a, b) => a + b, 0), y0 = at(i), y1 = y0 + H[i];
+      return p.sections.every((s, k) => k === i || over(s, v).hide || s.els.every(e => { if (e.fix || !shown(e, v)) return true; const g = eff(e, v), y = at(k) + g.y; return k < i ? y + g.h < y0 + CLEAN : y > y1 - CLEAN; })); });
+  }
+  // ——— Стыки ———
+  // Соседи из одного макета подогнаны автором. Все остальные стыки подгоняем сами: блок вмещает всё своё и не заходит на чужое.
+  const pair = (a, b) => a.id + '>' + b.id, native_ = (a, b) => !!a.src && !!b.src && a.src.id === b.src.id && b.src.i === a.src.i + 1;
+  const seams = p => p.sections.slice(1).map((b, i) => pair(p.sections[i], b));
+  function settle(p, keep = []) {
+    const was = P, ok = new Set(keep); P = p; let n = 0;
+    try { for (let i = 1; i < p.sections.length; i++) { const a = p.sections[i - 1], b = p.sections[i]; if (!ok.has(pair(a, b)) && !native_(a, b)) n += seam(p, a, b); } } finally { P = was; }
+    return n;
+  }
+  function seam(p, a, b) {
+    let n = 0; for (const v of DEV) {
+      const live = s => { const l = layout(s, v); return [l, s.els.filter(e => shown(e, v) && !e.fix && l.map[e.id] && !l.map[e.id].hide).map(e => [e, l.map[e.id]])]; }, put = (o, k, x) => { if (v === 'd') o[k] = r1(x); else own(o, v)[k] = r1(x); };
+      const wide = (e, g, h) => e.type !== 'text' && e.type !== 'button' && g.w >= PAGE[v] * .9 && g.y <= 2 && g.y + g.h >= h - 2;
+      if (!over(a, v).hide) {
+        const [l, L] = live(a), cap = Math.max(170, l.h * .45), low = L.filter(([, g]) => g.y + g.h > l.h + 1); let need = 0;
+        for (const [e, g] of low) { const d = g.y + g.h - l.h; if (d <= cap) need = Math.max(need, d); else if (g.y >= l.h - 4) { if (v === 'd') { for (const u of ['t', 'm']) if (shown(e, u)) own(e, u).hide = false; own(e, 'd').hide = true; } else own(e, v).hide = true; n++; } }
+        if (need) { for (const [e, g] of L) if (wide(e, g, l.h) && g.y + g.h < l.h + need) put(e, 'h', l.h + need - g.y); put(a, 'h', l.h + need); n++; }
+      }
+      if (!over(b, v).hide) {
+        const [l, L] = live(b), up = Math.ceil(-Math.min(0, ...L.map(([, g]) => g.y)));
+        if (up > 1 && up <= Math.max(170, l.h * .45)) { for (const [e, g] of L) if (wide(e, g, l.h) && g.y >= 0) put(e, 'h', g.h + up); else put(e, 'y', g.y + up); if (v !== 'd' && b.o?.[v]?.menu) b.o[v].menu.y += up; put(b, 'h', l.h + up); n++; }
+        // Прозрачный блок показывал фон прежнего соседа.
+        if (eff(b, v).bg === 'transparent') { put_(b, v, 'bg', '@bg'); n++; }
+      }
+    }
+    if (n) legible(b, p.theme, p.assets); return n;
+  }
+  const put_ = (o, v, k, x) => { if (v === 'd') { for (const u of ['t', 'm']) if (over(o, u)[k] === undefined && o[k] !== undefined) own(o, u)[k] = o[k]; o[k] = x; } else own(o, v)[k] = x; };
   function card(p, id, style, thumb) {
     let y = 0; const blocks = p.sections.map((s, i) => { const b = { i, name: s.name, roles: s.roles || [], h: DEV.map(v => eff(s, v).h), y, ok: alone(p, i) }; y += s.h; return b; });
     const L = p.sections.flatMap(s => s.els), icons = new Map(), btn = new Map();
@@ -131,12 +164,12 @@ const Make = (() => {
     for (const [k, a] of Object.entries(base.assets)) if (a.kind === 'font') p.assets[k] = a;
     const used = new Set([c.id]), from = new Set([c.id]); let dark = 0;
     for (const b of c.blocks) {
-      let pickd = null; if (mode === 'mix' && b.ok && main(b).length && !b.roles.some(r => FIX.includes(r))) { const O = others(c, b, style), fresh = O.filter(o => !used.has(o.c.id)); const l = fresh.length ? fresh : O; if (l.length && Math.random() < .8) pickd = rnd(l); }
+      let pickd = null; if (mode === 'mix' && b.ok && apart(base, b.i) && main(b).length && !b.roles.some(r => FIX.includes(r))) { const O = others(c, b, style), fresh = O.filter(o => !used.has(o.c.id)); const l = fresh.length ? fresh : O; if (l.length && Math.random() < .8) pickd = rnd(l); }
       step(1, b.name); let s;
       if (pickd) { const src = { ...await site(pickd.c.id), id: pickd.c.id }; await fontsOf(src); s = take(src, pickd.b.i, p, false); if (tone(p, s) && p.sections.length && tone(p, p.sections.at(-1))) s = take(base, b.i, p, true); else { used.add(pickd.c.id); from.add(pickd.c.id); } } else s = take(base, b.i, p, true);
       if (tone(p, s)) dark++; p.sections.push(s);
     }
-    p.from = [...from]; uniq(p); XD.title(p); return alive(p, motion);
+    settle(p); p.jv = 1; p.from = [...from]; uniq(p); XD.title(p); return alive(p, motion);
   }
   // Якоря не повторяются, главный заголовок один.
   function uniq(p) { const seen = {}; let h = 0; for (const s of p.sections) { if (s.anchor) { seen[s.anchor] = (seen[s.anchor] || 0) + 1; if (seen[s.anchor] > 1) s.anchor += '-' + seen[s.anchor]; } for (const e of s.els) if (e.tag === 'h1' && h++) e.tag = 'h2'; } }
@@ -145,7 +178,7 @@ const Make = (() => {
   // Варианты замены для блока готовой страницы.
   const cardOf = id => cards.find(c => c.id === id);
   function options(p, s) { const c = cardOf(s.src?.id), b = c?.blocks[s.src.i]; if (!b) return []; const L = cards.filter(q => q.style === c.style).flatMap(q => q.blocks.filter(n => q.id === p.skeleton ? main(n)[0] && main(n)[0] === main(b)[0] : n.ok && fits(b, n)).map(n => ({ c: q, b: n }))); return L.some(o => o.c.id === c.id && o.b.i === b.i) ? L : [{ c, b }, ...L]; }
-  async function swap(p, k, id, i) { const src = { ...await site(id), id }; await fontsOf(src); p.sections[k] = take(src, i, p, id === p.skeleton); uniq(p); return alive(p, p.motion); }
+  async function swap(p, k, id, i) { const src = { ...await site(id), id }, keep = seams(p); await fontsOf(src); p.sections[k] = take(src, i, p, id === p.skeleton); settle(p, keep); uniq(p); return alive(p, p.motion); }
   function clean(p) { const used = new Set(p.sections.flatMap(s => s.els.flatMap(e => [e.asset, ...(e.slides || []), ...DEV.map(v => over(e, v).asset)]))); for (const k of Object.keys(p.assets)) if (p.assets[k].kind !== 'font' && !used.has(k)) delete p.assets[k]; return p; }
   // Один блок из библиотеки в открытый сайт.
   async function insert(id, i, at) {
@@ -163,5 +196,5 @@ const Make = (() => {
     for (const e of L) if (e.text) { const f = e.font || p.font, from = { font: p.font, head: { font: e.size > 26 || f === was.font && was.font !== p.font ? f : '' } }; e.font = f; refont(e, from, { font: src.font, head: src.head }, weights); }
     p.font = src.font; p.head = { ...src.head }; p.fm = { ...src.fm, ...p.fm };
   }
-  return { alive, recolor, refresh, add, card, build, options, swap, clean, insert, fontsTo, site, cardOf, get cards() { return cards; }, get every() { return every; }, set demo(v) { demo = v; }, set hide(v) { gone = v || []; }, forget(id) { cache.delete(id); }, halt() { stop = true; } };
+  return { settle, seams, apart, alive, recolor, refresh, add, card, build, options, swap, clean, insert, fontsTo, site, cardOf, get cards() { return cards; }, get every() { return every; }, set demo(v) { demo = v; }, set hide(v) { gone = v || []; }, forget(id) { cache.delete(id); }, halt() { stop = true; } };
 })();

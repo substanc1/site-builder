@@ -58,15 +58,18 @@ const hash = t => { let a = 5381, b = 52711; for (let i = 0; i < t.length; i++) 
 const isSaved = () => !!P.saved && P.saved === hash(docText());
 let saveT;
 let aside = false; // разбираем сайт в стороне, открытый проект не трогаем
+// Блок вставили, перенесли, удалили или размножили: новые стыки подгоняются сразу. Стыки, которые уже были, не трогаем.
+let joints = [];
+function join() { const L = Make.seams(P); if (L.some(q => !joints.includes(q))) Make.settle(P, joints); joints = Make.seams(P); }
 function commit() {
-  if (aside) return;
+  if (aside) return; join();
   let t = docText(); if (t === lastSnap) return; if (lastSnap && scope[view] === 'here' && !P.own?.[view]) { P.own = { ...P.own, [view]: 1 }; t = docText(); }
   if (lastSnap) undoS.push(lastSnap); if (undoS.length > 150) undoS.shift();
   redoS.length = 0; lastSnap = t; autosave(); bar();
 }
 const later = () => { saveT = setTimeout(() => aside ? later() : autosave(), 1500); }; // сайт ещё разбирается в стороне
 function autosave() { if (aside) return; clearTimeout(saveT); if (native) saveT = setTimeout(() => aside ? later() : call('autosave', { text: JSON.stringify(P) }).catch(e => toast('Автосохранение не удалось: ' + e.message)), 1500); }
-function travel(from, to) { if (!from.length) return; to.push(docText()); lastSnap = from.pop(); P = { ...JSON.parse(lastSnap), assets: P.assets }; const ids = new Set(all().map(e => e.id)); sel = sel.filter(i => ids.has(i)); if (!P.sections.some(s => s.id === secSel)) secSel = null; autosave(); render(); }
+function travel(from, to) { if (!from.length) return; to.push(docText()); lastSnap = from.pop(); P = { ...JSON.parse(lastSnap), assets: P.assets }; joints = Make.seams(P); const ids = new Set(all().map(e => e.id)); sel = sel.filter(i => ids.has(i)); if (!P.sections.some(s => s.id === secSel)) secSel = null; autosave(); render(); }
 function load(p) {
   if (!p || typeof p !== 'object' || !Array.isArray(p.sections) || !p.assets) throw new Error('Это не файл проекта');
   const okId = v => typeof v === 'string' && /^[\w-]+$/.test(v) && v !== '__proto__', okMime = v => /^[\w.+-]+\/[\w.+-]+$/.test(v || '');
@@ -75,7 +78,9 @@ function load(p) {
   P.anims = P.anims.map(a => ({ name: String(a.name).replace(/[^\w-]/g, ''), body: parseKeyframes(`@keyframes x{${a.body}}`).x || '' })).filter(a => a.name && a.body);
   for (const s of P.sections) { if (!okId(s.id)) s.id = uid(); s.els = (s.els || []).filter(e => TYPES[e.type]); for (const e of s.els) { if (!okId(e.id)) e.id = uid(); for (const k of ['x', 'y', 'w', 'h']) e[k] = num(e[k], 10); if (e.asset && !okId(e.asset)) delete e.asset; if (e.slides) e.slides = [].concat(e.slides).filter(okId); fixOver(e, okId); } fixOver(s, okId); }
   for (const k in urls) { URL.revokeObjectURL(urls[k]); delete urls[k]; }
-  undoS.length = redoS.length = 0; sel = []; secSel = null; trace = null; loadFonts(); enliven(); lastSnap = docText(); render(); fit();
+  undoS.length = redoS.length = 0; sel = []; secSel = null; trace = null; loadFonts(); enliven();
+  // Сайты, собранные до 1.4.4, стыков не проверяли.
+  if (P.skeleton && !P.jv) { Make.settle(P); P.jv = 1; } joints = Make.seams(P); lastSnap = docText(); render(); fit();
 }
 // Сайты, собранные до появления движения, получают его при открытии. Ручные анимации остаются.
 function enliven() { if (!P.skeleton || P.motion || typeof Mine === 'undefined' || !Mine.S.set) return false; const was = isSaved(); Make.alive(P, Mine.S.on.motion); if (was) P.saved = hash(docText()); return true; }
@@ -87,10 +92,11 @@ const px = n => r1(n) + 'px';
 function elHtml(e, s) {
   const g = geo(e), x = view === 'd' ? e : eff(e, view), hide = isHid(e);
   if (hide && !sel.includes(e.id)) return '';
-  return `<div class="e t-${e.type}${e.locked ? ' locked' : ''}${hide ? ' ghost' : ''}" data-id="${e.id}" style="${esc(outerCss(x, g, px, view))}"><div class="i" style="${esc(innerCss(x, g, px))}">${content(x, srcOf)}</div></div>`;
+  return `<div class="e t-${e.type}${e.locked ? ' locked' : ''}${hide ? ' ghost' : ''}" data-id="${e.id}" style="${esc(outerCss(x, g, px, view) + (ups[s.id]?.has(e.id) ? 'z-index:1' : ''))}"><div class="i" style="${esc(innerCss(x, g, px))}">${content(x, srcOf)}</div></div>`;
 }
+let ups = {};
 function draw() {
-  lay = {}; if (view !== 'd') for (const s of P.sections) lay[s.id] = layout(s, view);
+  lay = {}; ups = {}; for (const s of P.sections) { const l = layout(s, view); if (view !== 'd') lay[s.id] = l; ups[s.id] = lifted(s, view, l); }
   $('#kf').textContent = keyframes(new Set([...Object.keys(ANIMS), ...P.anims.map(a => a.name)]));
   stage.style.width = PAGE[view] + 'px'; page.style.background = color('@bg'); stage.dataset.device = view;
   page.innerHTML = P.sections.length ? P.sections.map(s => secHid(s) ? '' : `<div class="s${s.id === secSel ? ' sel' : ''}" data-sec="${s.id}" style="height:${secH(s)}px;background:${esc(color(eff(s, view).bg))}">${s.els.map(e => elHtml(e, s)).join('')}${lay[s.id]?.menu ? `<span class="mb" style="left:${lay[s.id].menu.x}px;top:${lay[s.id].menu.y}px;width:${lay[s.id].menu.w}px;height:${lay[s.id].menu.h}px;color:${inkOf(s, view, lay[s.id])}${lay[s.id].menu.chip ? `;background:${lay[s.id].menu.chip};border-radius:${lay[s.id].menu.cr || 0}px` : ''}${lay[s.id].menu.k ? `;--k:${lay[s.id].menu.k}` : ''}" title="Кнопка меню. Открывается в «Просмотре»">${BURGER}</span>` : ''}</div>`).join('') : emptyHtml();
@@ -418,7 +424,7 @@ async function split(ref) {
   let n = 0; const tall = Math.max(0, ...(defs.find(s => s.els.length)?.els || []).filter(e => e.type === 'text').map(e => e.size));
   if (![...P.sections.flatMap(s => s.els), ...defs.flatMap(s => s.els)].some(e => e.tag === 'h1')) { const h = defs.find(s => s.els.length)?.els.find(e => e.type === 'text' && e.size === tall); if (h) h.tag = 'h1'; }
   defs.forEach((s, i) => { n += s.els.length; if (names[i]) s.anchor = names[i]; if (s.els.length || s.h > 60) addSection(s, s.name || 'Блок ' + (P.sections.length + 1)).from = ref.url; });
-  if (aside) return P; commit(); render(); toast(`Готово: блоков ${P.sections.length - before}, элементов ${n}`); const s = P.sections[before]; if (s) focusSec(s);
+  if (aside) return P; joints = Make.seams(P); commit(); render(); toast(`Готово: блоков ${P.sections.length - before}, элементов ${n}`); const s = P.sections[before]; if (s) focusSec(s);
 }
 
 // Чужой или свой сайт по ссылке становится макетом для сборки, но только по кнопке.

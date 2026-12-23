@@ -118,6 +118,17 @@ const TYPES = { text: 'Текст', button: 'Кнопка', image: 'Картин
 
 const bleeds = (g, view) => g.x <= 0 && g.x + g.w >= PAGE[view];
 
+// Надписи, кнопки и значки, которые заходят за нижний край блока, лежат поверх следующего. Крупные подложки и фото остаются под ним.
+// Вместе с ними поднимается полоса, на которой они стоят, и всё, что лежит на поднятом: порядок внутри блока не меняется.
+function lifted(s, v, l) {
+  const out = new Set(), L = s.els.filter(e => l.map[e.id] && !l.map[e.id].hide && shown(e, v) && !e.fix).map(e => ({ e, g: l.map[e.id] })), hit = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
+  const small = (e, g) => e.type === 'text' || e.type === 'button' || g.w <= PAGE[v] * .3 && g.h <= 340, below = g => g.y + g.h > l.h + 3;
+  for (const { e, g } of L) if (below(g) && small(e, g)) out.add(e.id);
+  if (!out.size) return out;
+  L.forEach(({ e, g }, i) => { if (e.type === 'box' && !out.has(e.id) && below(g) && g.h <= 160 && L.slice(i + 1).some(q => q.e.type === 'text' && out.has(q.e.id) && hit(q.g, g))) out.add(e.id); });
+  L.forEach(({ e, g }, i) => { if (!out.has(e.id) && (!below(g) || small(e, g)) && L.slice(0, i).some(q => out.has(q.e.id) && hit(q.g, g))) out.add(e.id); });
+  return out;
+}
 function outerCss(e, g, u, view, web) {
   const full = web && !(e.type === 'image' && g.w > PAGE[view] * 1.05) && bleeds(g, view); // картинку шире экрана не ужимаем, лишнее обрежет блок
   return `left:${full ? 'calc(50% - 50vw)' : u(g.x)};top:${u(g.y)};width:${full ? '100vw' : u(g.w)};height:${e.type === 'text' ? 'auto' : u(g.h)};${web && e.type === 'text' && !e.rot ? `min-height:${u(g.h)};` : ''}` +

@@ -94,14 +94,15 @@ function secCss(s) {
   return DEV.map(v => {
     const q = eff(s, v), l = maps[v];
     if (over(s, v).hide) return media(v, `#b-${s.id}{display:none}\n`);
-    let css = `#b-${s.id}{height:${U(l.h)};background:${color(q.bg)}${q.sticky ? ';position:sticky;top:0;z-index:50' : l.menu ? ';z-index:50' : ''}}\n`;
-    css += menuCss(s, v, maps);
+    let css = `#b-${s.id}{height:${U(l.h)};background:${color(q.bg)}${q.sticky ? ';position:sticky;top:0;z-index:50' : ''}}\n`;
+    css += menuCss(s, v, maps); const up = lifted(s, v, l);
+    if (s === P.sections.filter(n => !over(n, v).hide).at(-1) && P.sections.length > 1) css += `#b-${s.id}{overflow:clip}\n`;
     for (const b of s.els) {
       const on = seenOn(s, b, maps), g = l.map[b.id], id = '#' + b.id, e = eff(b, v);
       if (!on.length) continue;
       if (!on.includes(v)) { css += `${id}{display:none}\n`; continue; }
       const at = e.an && e.an !== 'count' && whenOf(e), z = e.type === 'image' && /scale/.test(e.hv?.tf || '') ? '>img' : '';
-      css += `${id}{${outerCss(e, g, U, v, true)}}\n${id}>.i{${innerCss(e, g, U)}${at && at !== 'hover' ? `animation:${animValue({ ...e, at })};` : ''}${e.hv && !z ? `transition:all ${num(e.hd, .25)}s ${cv(e.he || 'ease')};` : ''}}\n`;
+      css += `${id}{${outerCss(e, g, U, v, true)}${up.has(b.id) ? 'z-index:1' : ''}}\n${id}>.i{${innerCss(e, g, U)}${at && at !== 'hover' ? `animation:${animValue({ ...e, at })};` : ''}${e.hv && !z ? `transition:all ${num(e.hd, .25)}s ${cv(e.he || 'ease')};` : ''}}\n`;
       if (e.hv) { css += z ? `${id}>.i>img{transition:transform ${num(e.hd, .4)}s ease}\n@media(hover:hover){${id}:hover>.i>img,${id}.hov>.i>img{transform:${cv(e.hv.tf)}}}\n` : `@media(hover:hover){${id}:hover>.i,${id}.hov>.i{${hoverCss(e.hv, U)}}}\n`; }
       if (e.sc) css += `${id}>.i{transition:all .3s}\n.scr ${id}>.i{${hoverCss(e.sc, U)}}\n`;
       if (e.lp?.an) css += `${id}{animation:${animValue({ ...e.lp, at: 'loop' })}${e.lp.ao ? `;transform-origin:${cv(e.lp.ao)}` : ''}}\n`;
