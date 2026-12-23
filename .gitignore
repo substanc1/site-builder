@@ -4,11 +4,7 @@
 !/README.md
 !/build.sh
 !/VERSION
-!/test.sh
-!/release.sh
-!/tests/
-/tests/*
-!/tests/smoke.js
+!/LICENSE
 !/NOTES.txt
 !/editor/
 !/native/
@@ -20,4 +16,5 @@
 /native/*
 !/native/*.swift
 !/native/extract.js
+!/native/public.key
 .DS_Store

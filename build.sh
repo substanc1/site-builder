@@ -1,14 +1,18 @@
 #!/bin/bash
-# Собирает «Сборщик сайтов.app» и DMG. Нужны только Command Line Tools.
+# Собирает «Сборщик сайтов.app» и DMG. Нужны Command Line Tools и закрытый ключ BUILD_KEY.
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION="${VERSION:-$(cat VERSION)}"
-REPO="${GITHUB_REPOSITORY:-substanc1/site-builder}" # отсюда программа берёт обновления
+export BUILD_KEY="${BUILD_KEY:-$(cat .build-key 2>/dev/null || true)}"
+[ -n "$BUILD_KEY" ] || { echo "Нет ключа сборки BUILD_KEY"; exit 1; }
+REPO="${GITHUB_REPOSITORY:-$(git remote get-url origin | sed -E 's#^.*github.com[:/]##; s#\.git$##')}" # отсюда программа берёт обновления
 BASE="${UPDATE_BASE:-https://github.com/$REPO}"
 NAME="Сборщик сайтов"
 APP="build/$NAME.app"
 rm -rf ./build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/tmp/icon.iconset
+swiftc native/sign.swift -o build/tmp/sign
+[ "$(build/tmp/sign pub)" = "$(cat native/public.key)" ] || { echo "Ключ сборки не от этой программы"; exit 1; }
 compile() { swiftc -O -swift-version 5 -target "$1-apple-macos13.0" native/main.swift -o "build/tmp/$1"; }
 compile arm64 & PID=$!
 compile x86_64
@@ -34,6 +38,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundleVersion</key><string>$VERSION</string>
 <key>CFBundleDevelopmentRegion</key><string>ru</string>
 <key>UpdateBase</key><string>$BASE</string>
+<key>UpdateKey</key><string>$(cat native/public.key)</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
@@ -61,8 +66,10 @@ if [ "${1:-}" != "app" ]; then
   # Архив и описание для автообновления.
   ditto -c -k --norsrc --keepParent "$APP" build/SiteBuilder.zip
   python3 - "$VERSION" "$BASE/releases/download/v$VERSION/SiteBuilder.zip" <<'P'
-import hashlib, json, sys
-json.dump({"version": sys.argv[1], "url": sys.argv[2], "sha256": hashlib.sha256(open("build/SiteBuilder.zip", "rb").read()).hexdigest(), "notes": open("NOTES.txt", encoding="utf-8").read().strip()}, open("build/latest.json", "w", encoding="utf-8"), ensure_ascii=False)
+import hashlib, json, subprocess, sys
+sha = hashlib.sha256(open("build/SiteBuilder.zip", "rb").read()).hexdigest()
+sig = subprocess.check_output(["build/tmp/sign", "text", sys.argv[1] + " " + sha], text=True).strip()
+json.dump({"version": sys.argv[1], "url": sys.argv[2], "sha256": sha, "sig": sig, "notes": open("NOTES.txt", encoding="utf-8").read().strip()}, open("build/latest.json", "w", encoding="utf-8"), ensure_ascii=False)
 P
   hdiutil create -quiet -volname "$NAME" -srcfolder build/tmp/dmg -ov -format UDZO "build/SiteBuilder-$VERSION.dmg"
 fi

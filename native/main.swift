@@ -32,10 +32,11 @@ func tool(_ path: String, _ args: [String]) async throws {
 
 /// Обновление с GitHub: описание latest.json лежит в последнем релизе, рядом архив с приложением.
 @MainActor final class Updater {
-    struct Feed: Decodable { let version: String, url: String, sha256: String, notes: String? }
+    struct Feed: Decodable { let version: String, url: String, sha256: String, sig: String?, notes: String? }
     private(set) var ready: (app: URL, feed: Feed)?
     private var busy = false, last = Date.distantPast
     private let base = Bundle.main.object(forInfoDictionaryKey: "UpdateBase") as? String ?? ""
+    private let key = Data(base64Encoded: Bundle.main.object(forInfoDictionaryKey: "UpdateKey") as? String ?? "").flatMap { try? Curve25519.Signing.PublicKey(rawRepresentation: $0) }
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     private let dir = support.appendingPathComponent("update")
     private let session: URLSession = {
@@ -59,6 +60,8 @@ func tool(_ path: String, _ args: [String]) async throws {
         guard status == 200 else { throw Fail("GitHub ответил \(status)") }
         let feed = try JSONDecoder().decode(Feed.self, from: d)
         guard feed.version.compare(version, options: .numeric) == .orderedDescending else { return .none }
+        // Обновление должно быть подписано ключом сборки: доступа к релизам для подмены мало.
+        guard let key, let sig = Data(base64Encoded: feed.sig ?? ""), key.isValidSignature(sig, for: Data("\(feed.version) \(feed.sha256)".utf8)) else { throw Fail("обновление не подписано ключом программы") }
         // Архив принимаем только из релизов этого же репозитория.
         guard feed.url.hasPrefix(base + "/releases/download/"), !feed.url.contains(".."), let zip = URL(string: feed.url) else { throw Fail("неверный адрес обновления") }
         let (file, zr) = try await session.download(from: zip)

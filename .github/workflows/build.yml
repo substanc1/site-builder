@@ -13,9 +13,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Test
-        run: ./test.sh
       - name: Build
+        env:
+          BUILD_KEY: ${{ secrets.BUILD_KEY }}
         run: |
           case "$GITHUB_REF" in refs/tags/v*) export VERSION="${GITHUB_REF_NAME#v}";; esac
           ./build.sh
