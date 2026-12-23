@@ -127,7 +127,7 @@ const XD = (() => {
       else if (drops.length) e.flt = drops.map(q => `drop-shadow(${r1((q.dx || 0) * k)}px ${r1((q.dy || 0) * k)}px ${r1((q.r || 0) * k)}px ${rgb(q.color)})`).join(' ');
       if (blur) { const v = `blur(${r1((blur.blurAmount || 0) * k / 2)}px)`; if (blur.backgroundEffect) e.bd = v + (blur.brightnessAmount ? ` brightness(${r2(1 + blur.brightnessAmount / 100)})` : ''); else e.flt = v; }
       if (mix) e.mix = mix;
-      const round = () => { if (s.type === 'circle') return { radius: 999 }; const r = Array.isArray(s.r) ? s.r : [s.r || 0], lim = Math.min(L.w, L.h) / 2, q = r.map(v => r1(Math.min(v, lim) * sc * k)); return new Set(q).size > 1 ? { radius: Math.max(...q), rr: M[0] < 0 ? [q[1], q[0], q[3], q[2]] : q } : q[0] ? { radius: q[0] } : {}; };
+      const round = () => { if (s.type === 'circle') return { radius: 999 }; const r = Array.isArray(s.r) ? s.r : [s.r || 0], [a = 0, b = a, c = a, d = b] = r, f = Math.min(1, L.w / Math.max(a + b, c + d, .01), L.h / Math.max(a + d, b + c, .01)), q = [a, b, c, d].slice(0, r.length === 1 ? 1 : 4).map(v => r1(v * f * sc * k)); return new Set(q).size > 1 ? { radius: Math.max(...q), rr: M[0] < 0 ? [q[1], q[0], q[3], q[2]] : q } : q[0] ? { radius: q[0] } : {}; };
       let center = null;
       if (rot && plain) { const g = Math.hypot(M[0], M[1]), c = at(M, L.x + L.w / 2, L.y + L.h / 2); center = { x: c[0] - L.w * g / 2, y: c[1] - L.h * g / 2, w: L.w * g, h: L.h * g }; e.rot = r1(Math.atan2(M[1], M[0]) * 180 / Math.PI); }
       const R = center || boxOf(M, L);
