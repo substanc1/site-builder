@@ -81,7 +81,8 @@ label.c{display:flex;gap:8px;align-items:center;min-height:26px;margin-bottom:4p
 @media(max-width:1240px){#upd span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#upd,.br>#upd:hover{width:30px;padding:0}#state{font-size:0;gap:0;padding:6px}#mode button{min-width:92px;padding:0 12px}}
 
 /* ——— Каркас ——— */
-main{flex:1;display:flex;min-height:0}
+/* isolation: ничего из рабочей области не вылезет поверх просмотра, сборки и окон */
+main{flex:1;display:flex;min-height:0;isolation:isolate}
 aside{flex:none;background:var(--pan);overflow-x:hidden}
 #left{width:var(--wl,324px);flex:none;box-sizing:border-box;border-right:1px solid var(--line);display:flex;overflow:hidden}.shutL #left{width:62px}.shutL #tabs{border-right:0}
 /* Край панели: тянется мышью, стрелка сворачивает и возвращает */

@@ -70,7 +70,9 @@ function commit() {
 const later = () => { saveT = setTimeout(() => aside ? later() : autosave(), 1500); }; // сайт ещё разбирается в стороне
 function autosave() { if (aside) return; clearTimeout(saveT); if (native) saveT = setTimeout(() => aside ? later() : call('autosave', { text: JSON.stringify(P) }).catch(e => toast('Автосохранение не удалось: ' + e.message)), 1500); }
 function travel(from, to) { if (!from.length) return; to.push(docText()); lastSnap = from.pop(); P = { ...JSON.parse(lastSnap), assets: P.assets }; joints = Make.seams(P); const ids = new Set(all().map(e => e.id)); sel = sel.filter(i => ids.has(i)); if (!P.sections.some(s => s.id === secSel)) secSel = null; autosave(); render(); }
-function load(p) {
+// Не открылся новый проект: на месте остаётся прежний.
+function load(p) { const was = P; try { load_(p); } catch (e) { P = was; joints = Make.seams(P); lastSnap = docText(); render(); throw e; } }
+function load_(p) {
   if (!p || typeof p !== 'object' || !Array.isArray(p.sections) || !p.assets) throw new Error('Это не файл проекта');
   const okId = v => typeof v === 'string' && /^[\w-]+$/.test(v) && v !== '__proto__', okMime = v => /^[\w.+-]+\/[\w.+-]+$/.test(v || '');
   for (const [k, a] of Object.entries(p.assets)) if (!okId(k) || !okMime(a.mime) || !/^[A-Za-z0-9+/=]*$/.test(a.data || '')) throw new Error('В проекте повреждён файл');
@@ -80,7 +82,7 @@ function load(p) {
   for (const k in urls) { URL.revokeObjectURL(urls[k]); delete urls[k]; }
   undoS.length = redoS.length = 0; sel = []; secSel = null; trace = null; loadFonts(); enliven();
   // Сайты, собранные до 1.4.4, стыков не проверяли.
-  if (P.skeleton && !P.jv) { Make.settle(P); P.jv = 1; } joints = Make.seams(P); lastSnap = docText(); render(); fit();
+  if (P.skeleton && !P.jv) { try { Make.settle(P); P.jv = 1; } catch (e) { console.error(e); } } joints = Make.seams(P); lastSnap = docText(); render(); fit();
 }
 // Сайты, собранные до появления движения, получают его при открытии. Ручные анимации остаются.
 function enliven() { if (!P.skeleton || P.motion || typeof Mine === 'undefined' || !Mine.S.set) return false; const was = isSaved(); Make.alive(P, Mine.S.on.motion); if (was) P.saved = hash(docText()); return true; }
@@ -473,7 +475,7 @@ const CMD = {
   theme: () => native?.postMessage({ cmd: 'theme', v: matchMedia('(prefers-color-scheme:dark)').matches ? 'light' : 'dark' }), light: () => native.postMessage({ cmd: 'theme', v: 'light' }), dark: () => native.postMessage({ cmd: 'theme', v: 'dark' }), auto: () => native.postMessage({ cmd: 'theme', v: 'auto' }),
   preview: () => Preview.html ? Preview.close() : Preview.open(), closePreview: () => Preview.close(), side: () => fit(() => document.body.classList.toggle('noside')),
   save: () => savePackage(false), saveAs: () => savePackage(true), copyPrompt: async () => { await call('clipboard', { text: ASK_CLAUDE }); toast('Запрос скопирован. Вставьте его в чат Claude вместе с ZIP.'); },
-  open: async () => { const t = await call('open'); if (t) { CMD.openText(t); P.saved = hash(docText()); bar(); } }, openText: t => { try { load(JSON.parse(t)); autosave(); } catch (e) { toast('Файл не открылся: ' + e.message); } },
+  open: async () => { const t = await call('open'); if (t) { CMD.openText(t); P.saved = hash(docText()); bar(); } }, openText: t => { try { load(JSON.parse(t)); autosave(); return true; } catch (e) { toast('Файл не открылся: ' + e.message, 9000); return false; } },
   new: () => ask('Начать новый проект?', '<p>Несохранённые изменения текущего проекта пропадут.</p>', 'Начать новый', () => { call('forget').catch(() => { }); load(newProject()); autosave(); }),
   selectAll: () => { const s = P.sections.find(q => q.id === (secSel || (sel[0] && secOf(sel[0]).id))) || centerSec(); if (s) { sel = s.els.filter(e => !e.locked && !isHid(e)).map(e => e.id); secSel = null; render(); } },
   copy: () => { clip = JSON.parse(JSON.stringify(els())); }, cut: () => { CMD.copy(); CMD.del(); },
@@ -603,6 +605,8 @@ document.addEventListener('keydown', ev => {
   if (c) return; if (k === 'Backspace' || k === 'Delete') { ev.preventDefault(); return CMD.del(ev.shiftKey); } if (k === 'Escape') { sel = []; secSel = null; return render(); }
   const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k]; if (d && sel.length && !/BUTTON|INPUT/.test(document.activeElement.tagName)) { ev.preventDefault(); const s = ev.shiftKey ? 10 : 1; for (const e of els()) { const g = geo(e), x = g.x, y = g.y; if (d[0]) put(e, 'x', x + d[0] * s); if (d[1]) put(e, 'y', y + d[1] * s); } commit(); render(); }
 });
-$('#theme').innerHTML = `<span class="to-dark">${icon('moon')}Тёмная</span><span class="to-light">${icon('sun')}Светлая</span>`; $('#base').textContent = BASE_CSS; document.querySelectorAll('[data-ico]').forEach(b => b.insertAdjacentHTML('afterbegin', icon(b.dataset.ico))); render(); fit(); lastSnap = docText(); addEventListener('resize', fit);
+$('#theme').innerHTML = `<span class="to-dark">${icon('moon')}Тёмная</span><span class="to-light">${icon('sun')}Светлая</span>`; $('#base').textContent = BASE_CSS; document.querySelectorAll('[data-ico]').forEach(b => b.insertAdjacentHTML('afterbegin', icon(b.dataset.ico))); render(); fit(); lastSnap = docText();
 // loaded разрешает записывать автосохранение: до него в P лежит пустой проект.
-if (native) call('ready').then(t => { if (t) CMD.openText(t); window.loaded = true; call('loaded'); });
+// Ждём все части программы: ответ приходит быстро, и раньше проект иногда открывался до загрузки make.js.
+// Не открылся: native откладывает файл в сторону, чтобы автосохранение его не затёрло.
+if (native) addEventListener('DOMContentLoaded', () => call('ready').then(async t => { const bad = !!t && !CMD.openText(t); await call('loaded', { bad }); window.loaded = true; }));

@@ -689,6 +689,7 @@ enum Library {
         // Проверка идёт незаметно: прозрачное окно позади всех. За экраном macOS не рисует кадры, и анимации бы стояли.
         web.setValue(false, forKey: "windowOcclusionDetectionEnabled")
         window.alphaValue = 0.01; window.ignoresMouseEvents = true; window.setFrameOrigin(.zero)
+        if let s = ProcessInfo.processInfo.environment["WIN"]?.split(separator: "x").compactMap({ Double($0) }), s.count == 2 { window.setContentSize(NSSize(width: s[0], height: s[1])) }
         window.orderBack(nil)
         #else
         // Вперёд сами не лезем: при обычном запуске программу и так активирует macOS.
@@ -777,6 +778,10 @@ enum Library {
             if let p = UserDefaults.standard.string(forKey: "current"), FileManager.default.fileExists(atPath: p) { setCurrent(URL(fileURLWithPath: p)) }
             return try? String(contentsOf: autosave, encoding: .utf8)
         case "loaded":
+            if b["bad"] as? Bool == true { // проект не открылся: откладываем его, иначе автосохранение запишет поверх пустой
+                let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH-mm-ss"
+                try? FileManager.default.copyItem(at: autosave, to: autosave.deletingLastPathComponent().appendingPathComponent("не открылся \(f.string(from: Date())).sitebuilder"))
+            }
             folder.changed = { [weak self] in self?.send("folder") }
             folder.watch()
             Task { // сначала рассказать об обновлении, потом искать следующее
@@ -823,6 +828,10 @@ enum Library {
         case "xd": return try await XD.load(b["url"] as? String ?? "")
         case "font": return try await Fonts.load(b["family"] as? String ?? "", b["weight"] as? Int ?? 400, b["italic"] as? Bool ?? false)
         case "theme": theme(b["v"] as? String)
+        #if SELFTEST
+        case "shot": // промежуточный снимок окна для проверки
+            if let i = try? await web.takeSnapshot(configuration: nil), let t = i.tiffRepresentation { try? NSBitmapImageRep(data: t)?.representation(using: .jpeg, properties: [.compressionFactor: 0.8])?.write(to: URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("s-\(name).jpg")) }
+        #endif
         case "library": return try Library.run(b)
         case "folder": return try await folder.run(b)
         case "fetch": return await fetch(b["urls"] as? [String] ?? [], referer: b["referer"] as? String)
