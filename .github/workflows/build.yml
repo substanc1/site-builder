@@ -1,0 +1,30 @@
+name: DMG
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  dmg:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test
+        run: ./test.sh
+      - name: Build
+        run: |
+          case "$GITHUB_REF" in refs/tags/v*) export VERSION="${GITHUB_REF_NAME#v}";; esac
+          ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SiteBuilder-dmg
+          path: build/*.dmg
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/SiteBuilder-*.dmg build/SiteBuilder.zip build/latest.json --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file NOTES.txt

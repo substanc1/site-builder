@@ -1,0 +1,23 @@
+# В репозиторий попадает только то, что перечислено здесь.
+/*
+!/.gitignore
+!/README.md
+!/build.sh
+!/VERSION
+!/test.sh
+!/release.sh
+!/tests/
+/tests/*
+!/tests/smoke.js
+!/NOTES.txt
+!/editor/
+!/native/
+!/.github/
+/editor/*
+!/editor/index.html
+!/editor/style.css
+!/editor/*.js
+/native/*
+!/native/*.swift
+!/native/extract.js
+.DS_Store
