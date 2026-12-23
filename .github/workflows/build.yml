@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   dmg:
-    runs-on: macos-latest
+    runs-on: macos-15-intel # у машин на Apple Silicon бывает долгая очередь; программа собирается под оба процессора
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -17,14 +17,15 @@ jobs:
         env:
           BUILD_KEY: ${{ secrets.BUILD_KEY }}
         run: |
-          case "$GITHUB_REF" in refs/tags/v*) export VERSION="${GITHUB_REF_NAME#v}";; esac
           ./build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: SiteBuilder-dmg
           path: build/*.dmg
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/SiteBuilder-*.dmg build/SiteBuilder.zip build/latest.json --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file NOTES.txt
+        run: |
+          TAG="v$(cat VERSION)"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && { echo "$TAG уже выпущена"; exit 0; }
+          gh release create "$TAG" build/SiteBuilder-*.dmg build/SiteBuilder.zip build/latest.json --verify-tag --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file NOTES.txt
