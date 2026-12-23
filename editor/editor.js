@@ -501,7 +501,7 @@ const ACT = {
 };
 document.addEventListener('click', ev => {
   const b = ev.target.closest('button,[data-lsec],[data-lel],.as'); if (!b) return; const d = b.dataset;
-  if (d.cmd) CMD[d.cmd](); else if (d.view) setView(d.view); else if (d.scope) { scope[view] = d.scope; inspector(); } else if (d.vis) { const e = els()[0] || P.sections.find(s => s.id === secSel); setShown(e, d.vis, !visibleOn(e, d.vis)); commit(); render(); } else if ('snap' in d) { snapOn = !!d.snap; bar(); } else if (d.tab) { tab = d.tab; panel(); bar(); } 
+  if (d.cmd) CMD[d.cmd](); else if (d.view) setView(d.view); else if (d.scope) { scope[view] = d.scope; inspector(); } else if (d.vis) { const e = els()[0] || P.sections.find(s => s.id === secSel); setShown(e, d.vis, !visibleOn(e, d.vis)); commit(); render(); } else if ('snap' in d) { snapOn = !!d.snap; bar(); } else if (d.tab) { tab = d.tab; if (Panes.shut('L')) Panes.toggle('L'); panel(); bar(); } 
   else if (d.start) { STARTERS[d.start].forEach(k => addSection(BLOCKS[k](), k)); fitMenu(); commit(); render(); }
   else if (d.el) addEls([ELEMENTS[d.el]()]); else if (d.block) { const i = P.sections.findIndex(s => s.id === secSel), at = d.at ? +d.at : i < 0 ? undefined : i + 1; closePop(); focusSec(addSection(BLOCKS[d.block](), d.block, at)); }
   else if (d.preset) { closePop(); usePreset(P.presets[d.preset], d.at ? +d.at : null); } else if (d.delpreset) { P.presets.splice(d.delpreset, 1); commit(); panel(); }

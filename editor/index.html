@@ -12,12 +12,14 @@
 </header>
 <main>
   <aside id="left"><nav id="tabs"><button data-tab="blocks" data-ico="blocks"><span>Блоки</span></button><button data-tab="files" data-ico="files"><span>Файлы</span></button><button data-tab="refs" data-ico="refs"><span>Примеры</span></button><button data-tab="layers" data-ico="layers"><span>Слои</span></button><button data-tab="check" data-ico="check"><span>Проверка</span><i id="badge" hidden></i></button><button id="theme" data-cmd="theme" aria-label="Сменить оформление: светлое или тёмное" title="Светлое или тёмное оформление программы. На сайт не влияет."></button></nav><div id="panel"></div></aside>
+  <div class="grip" id="gripL" data-pane="L" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Ширина: левая панель" title="Потяните, чтобы изменить ширину. Двойной щелчок вернёт обычную."><button data-cmd="paneL"></button></div>
   <div id="mid">
     <section id="view"><div id="sizer"><div id="stage"><div id="page"></div><img id="trace" alt=""><div id="ov"></div><div id="hov"></div></div></div></section>
     <footer id="strip"><span id="where"></span><span class="grow"></span><span class="strip-t">Прилипание</span>
       <div class="seg" id="snap"><button data-snap="1" data-ico="snap" title="Прилипать к центру сайта, полям и соседним элементам"><span>По центрам</span></button><button data-snap="" data-ico="free" title="Двигать без прилипания"><span>Свободно</span></button></div>
       <div class="seg"><button data-cmd="zoomOut" data-ico="minus" title="Мельче" aria-label="Мельче"></button><button data-cmd="zoomFit" id="zoom" title="Вписать по ширине">100%</button><button data-cmd="zoomIn" data-ico="plus" title="Крупнее" aria-label="Крупнее"></button></div></footer>
   </div>
+  <div class="grip" id="gripR" data-pane="R" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Ширина: правая панель" title="Потяните, чтобы изменить ширину. Двойной щелчок вернёт обычную."><button data-cmd="paneR"></button></div>
   <aside id="right"></aside>
 </main>
 <div id="measure" aria-hidden="true"></div><div id="toast" role="status"></div>

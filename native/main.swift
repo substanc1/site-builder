@@ -974,6 +974,7 @@ enum Library {
         add(e, "Дублировать", "d", "dup"); add(e, "Сгруппировать", "g", "group"); add(e, "Разгруппировать", "g", "ungroup", [.command, .shift])
         let v = menu("Вид")
         add(v, "Просмотр сайта", "p", "preview"); add(v, "Крупнее", "=", "zoomIn"); add(v, "Мельче", "-", "zoomOut"); add(v, "Вписать", "0", "zoomFit")
+        v.addItem(.separator()); add(v, "Левая панель", "[", "paneL"); add(v, "Правая панель", "]", "paneR")
         v.addItem(.separator()); add(v, "Светлое оформление", "", "light"); add(v, "Тёмное оформление", "", "dark"); add(v, "Оформление как в macOS", "", "auto")
         v.addItem(.separator()); add(v, "Сочетания клавиш", "/", "keys")
         let w = menu("Окно")

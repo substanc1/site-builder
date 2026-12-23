@@ -123,7 +123,7 @@ function jump(id, v) {
 }
 
 // ——— Клавиши ———
-CMD.keys = () => ask('Как быстрее работать', `<div class="keys">${[['Двойной клик', 'править текст или заменить картинку'], ['Правая кнопка', 'все действия с элементом'], ['Стрелки', 'сдвинуть на 1 px, с ⇧ на 10'], ['⌘ при перетаскивании', 'на время выключить или включить прилипание'], ['⇧ и клик', 'выделить несколько'], ['1, 2, 3', 'компьютер, планшет, телефон'], ['⌫', 'удалить, на планшете и телефоне скрыть'], ['⌘Z, ⇧⌘Z', 'отменить, вернуть'], ['⌘D', 'дублировать'], ['⌘P', 'просмотр'], ['⌘S', 'сохранить ZIP']].map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('')}</div>`, 'Понятно', () => { });
+CMD.keys = () => ask('Как быстрее работать', `<div class="keys">${[['Двойной клик', 'править текст или заменить картинку'], ['Правая кнопка', 'все действия с элементом'], ['Стрелки', 'сдвинуть на 1 px, с ⇧ на 10'], ['⌘ при перетаскивании', 'на время выключить или включить прилипание'], ['⇧ и клик', 'выделить несколько'], ['1, 2, 3', 'компьютер, планшет, телефон'], ['⌫', 'удалить, на планшете и телефоне скрыть'], ['⌘Z, ⇧⌘Z', 'отменить, вернуть'], ['⌘D', 'дублировать'], ['⌘P', 'просмотр'], ['⌘[ и ⌘]', 'свернуть левую и правую панель'], ['⌘S', 'сохранить ZIP']].map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('')}</div>`, 'Понятно', () => { });
 CMD.resetDevice = () => { const v = view; if (v === 'd') return; ask(`Сбросить правки ${ON[v]}?`, `<p>Все места, размеры, цвета и скрытые элементы ${ON[v]} вернутся к автоматическому виду. Другие устройства не изменятся. Отменить можно через ⌘Z.</p>`, 'Сбросить', () => { for (const s of P.sections) { if (s.o) delete s.o[v]; for (const e of s.els) if (e.o) delete e.o[v]; } commit(); render(); toast(`Правки ${ON[v]} сброшены`); }); };
 document.addEventListener('keydown', ev => {
   if (typing() || $('#dlg').open || !$('#pv').hidden || ev.metaKey || ev.ctrlKey || ev.altKey || document.querySelector('.pop')) return;
@@ -146,3 +146,36 @@ $('#right').addEventListener('pointerdown', ev => {
   mv(ev); f.setPointerCapture(ev.pointerId); f.onpointermove = mv; f.onpointerup = f.onpointercancel = () => { f.onpointermove = f.onpointerup = f.onpointercancel = null; commit(); inspector(); };
 });
 bar();
+
+// ——— Боковые панели: ширина и сворачивание, всё запоминается ———
+const Panes = (() => {
+  const LIM = { L: { min: 304, max: 620, def: 324, off: 62 }, R: { min: 264, max: 520, def: 268, off: 0 } }, MID = 400, st = { L: 324, R: 268, sL: false, sR: false }, B = document.body;
+  try { const o = JSON.parse(localStorage.getItem('panes')) || {}; for (const k of 'LR') { if (o[k] > 0) st[k] = clamp(o[k], LIM[k].min, LIM[k].max); st['s' + k] = !!o['s' + k]; } } catch { }
+  const save = () => { try { localStorage.setItem('panes', JSON.stringify(st)); } catch { } };
+  // В узком окне панели уступают место сайту, но выбранная ширина остаётся в памяти.
+  function apply() {
+    let l = st.sL ? LIM.L.off : st.L, r = st.sR ? 0 : st.R, over = l + r + MID - innerWidth;
+    if (over > 0 && !st.sL) { const c = Math.min(over, l - LIM.L.min); l -= c; over -= c; } if (over > 0 && !st.sR) r -= Math.min(over, r - LIM.R.min);
+    B.style.setProperty('--wl', l + 'px'); B.style.setProperty('--wr', r + 'px'); B.classList.toggle('shutL', st.sL); B.classList.toggle('shutR', st.sR);
+    const w = l - 87, n = Math.max(1, Math.floor((w + 8) / 208)); B.style.setProperty('--cols', n); B.style.setProperty('--tz', Math.max(.5, ((w - (n - 1) * 8) / n - 8) / 228).toFixed(4));
+    for (const k of 'LR') { const g = $('#grip' + k), b = g.firstElementChild, t = (st['s' + k] ? 'Показать ' : 'Свернуть ') + (k === 'L' ? 'левую' : 'правую') + ' панель'; b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-expanded', !st['s' + k]); g.setAttribute('aria-valuenow', Math.round(k === 'L' ? l : r)); }
+  }
+  const width = (k, w) => { const L = LIM[k]; st['s' + k] = w < L.min * .65; if (!st['s' + k]) st[k] = Math.round(clamp(w, L.min, L.max)); apply(); };
+  const toggle = k => { st['s' + k] = !st['s' + k]; apply(); save(); };
+  for (const k of 'LR') {
+    const g = $('#grip' + k); g.firstElementChild.innerHTML = icon('back');
+    g.addEventListener('pointerdown', ev => {
+      if (ev.button || ev.target.closest('button')) return; ev.preventDefault(); g.setPointerCapture(ev.pointerId); g.classList.add('on'); B.classList.add('sizing');
+      const was = st[k], from = $(k === 'L' ? '#left' : '#right').getBoundingClientRect().width, x = ev.clientX, mv = e => width(k, from + (k === 'L' ? e.clientX - x : x - e.clientX));
+      const end = () => { g.removeEventListener('pointermove', mv); g.classList.remove('on'); B.classList.remove('sizing'); if (st['s' + k]) st[k] = was; save(); };
+      g.addEventListener('pointermove', mv); g.addEventListener('lostpointercapture', end, { once: true });
+    });
+    g.addEventListener('dblclick', ev => { if (ev.target.closest('button')) return; width(k, LIM[k].def); save(); });
+    g.addEventListener('keydown', ev => { const d = { ArrowLeft: -16, ArrowRight: 16 }[ev.key]; if (!d || ev.target !== g) return; ev.preventDefault(); ev.stopPropagation(); if (st['s' + k]) toggle(k); else { st[k] = clamp(st[k] + (k === 'L' ? d : -d), LIM[k].min, LIM[k].max); apply(); save(); } });
+  }
+  // Сайт был вписан по ширине, значит вписываем его и в новое место. Свой масштаб не трогаем.
+  let last = viewEl.clientWidth; new ResizeObserver(() => { const w = viewEl.clientWidth; if (w < 100 || w === last) return; const z = clamp((last - 48) / PAGE[view], .2, 1), was = last; last = w; if (was < 100 || Math.abs(zoom - z) < .003) { fit(); bar(); } else overlay(); }).observe(viewEl);
+  addEventListener('resize', apply); apply();
+  return { toggle, width, shut: k => st['s' + k], st };
+})();
+CMD.paneL = () => Panes.toggle('L'); CMD.paneR = () => Panes.toggle('R');
