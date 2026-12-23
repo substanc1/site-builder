@@ -4,8 +4,8 @@ const Make = (() => {
   const clone = o => JSON.parse(JSON.stringify(o)), lib = op => call('library', op), rnd = l => l[Math.floor(Math.random() * l.length)];
   let cards = [], every = []; const cache = new Map();
   // Встроенные примеры нужны, пока своих макетов в этом стиле мало. Настройка может показывать их всегда.
-  let demo = 'auto';
-  async function refresh() { every = (await lib({ op: 'list' })).map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(c => c?.blocks); const own_ = {}; for (const c of every) if (!c.demo) own_[c.style] = (own_[c.style] || 0) + 1; cards = every.filter(c => !c.demo || demo === 'always' || demo !== 'never' && (own_[c.style] || 0) < 3); return cards; }
+  let demo = 'auto', gone = [];
+  async function refresh() { every = (await lib({ op: 'list' })).map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(c => c?.blocks); const own_ = {}; for (const c of every) if (!c.demo) own_[c.style] = (own_[c.style] || 0) + 1; cards = every.filter(c => !gone.includes(c.id)).filter(c => !c.demo || demo === 'always' || demo !== 'never' && (own_[c.style] || 0) < 3); return cards; }
   // Шрифты примеров не лежат в программе: они берутся с Google Fonts при первом показе.
   async function hydrate(p) { await Promise.all(Object.entries(p.assets).map(async ([k, a]) => { if (!a.lazy) return; const f = await XD.font(a.sub || a.family, num(a.weight, 400), a.italic).catch(() => null); if (f?.data) { a.data = f.data; delete a.lazy; } else delete p.assets[k]; })); return p; }
   async function site(id) { if (cache.has(id)) return cache.get(id); const p = await hydrate(JSON.parse(await lib({ op: 'get', id }))); migrate(p); XD.tie(p); if (cache.size > 7) cache.delete(cache.keys().next().value); cache.set(id, p); return p; }
@@ -91,9 +91,11 @@ const Make = (() => {
     for (const a of Object.values(dst.assets)) if (a.kind === 'font') (weights[a.of || a.family] ||= []).push(num(a.weight, 400));
     const asset = id => { if (!id || !src.assets[id]) return undefined; if (!ids[id]) { const a = { ...src.assets[id] }; if (m && a.mime === 'image/svg+xml') try { const t = decodeURIComponent(escape(atob(a.data))), n = m.svg(t); if (n !== t) a.data = btoa(unescape(encodeURIComponent(n))); } catch { } const key = Object.keys(dst.assets).find(k => dst.assets[k].data === a.data); ids[id] = key || uid(); dst.assets[ids[id]] ||= a; } return ids[id]; };
     const paint = o => { if (m) for (const q of [o, o.hv, ...(Array.isArray(o.rt) ? o.rt : [])]) if (q) for (const k of ['color', 'bg', 'bc', 'shadow', 'flt', 'gt']) if (q[k]) q[k] = m.css(q[k]); if (o.asset) o.asset = asset(o.asset); if (o.slides) o.slides = o.slides.map(asset).filter(Boolean); };
-    s.id = uid(); s.src = { id: src.id, i }; paint(s); for (const v of DEV) if (s.o?.[v]) { paint(s.o[v]); if (m && s.o[v].menu) for (const k of ['ink', 'bg']) if (s.o[v].menu[k]) s.o[v].menu[k] = m.css(s.o[v].menu[k]); if (!same && s.o[v].bg === 'transparent') s.o[v].bg = '@bg'; }
+    s.id = uid(); s.src = { id: src.id, i }; paint(s); for (const v of DEV) if (s.o?.[v]) { paint(s.o[v]); if (m && s.o[v].menu) for (const k of ['ink', 'bg']) if (s.o[v].menu[k]) s.o[v].menu[k] = m.css(s.o[v].menu[k]); if (m && s.o[v].menu?.panel) for (const k of ['ink', 'bg']) if (s.o[v].menu.panel[k]) s.o[v].menu.panel[k] = m.css(s.o[v].menu.panel[k]); if (!same && s.o[v].bg === 'transparent') s.o[v].bg = '@bg'; }
     if (!same && s.bg === 'transparent') s.bg = '@bg';
     for (const e of s.els) { e.id = uid(); paint(e); for (const v of DEV) if (e.o?.[v]) paint(e.o[v]); if (m) refont(e, src, dst, weights); }
+    // Вместе с блоком переезжает и его движение.
+    for (const e of s.els) { if (m && e.fold?.color) e.fold.color = m.css(e.fold.color); for (const n of [e.an, e.lp?.an, ...DEV.map(v => e.o?.[v]?.an)]) { const a = n && !(dst.anims ||= []).some(q => q.name === n) && (src.anims || []).find(q => q.name === n); if (a) dst.anims.push({ ...a }); } }
     if (m) legible(s, dst.theme, dst.assets); return s;
   }
 
@@ -110,9 +112,9 @@ const Make = (() => {
       for (const e of s.els) {
         if (!e.hv && (e.type === 'button' || e.type === 'image' && e.cd && e.hg && !/svg/.test(p.assets[e.asset]?.mime || ''))) { e.hv = e.type === 'button' ? { ...MOVE[M.hv] } : { tf: 'scale(1.06)' }; e.am = (e.am || 0) | 2; }
         if (e.nw > 2) { e.an = 'ticker'; e.at = 'loop'; e.ad = 12; e.ae = 'linear'; e.am = (e.am || 0) | 1; continue; }
-        if (e.an || head(e) || big(e) || e.rot || e.mix || e.type === 'image' && !e.cd && e.w * e.h > PAGE.d * s.h * .5) continue; const u = unit(e); if (!u && e.type !== 'text' && e.type !== 'button' && e.type !== 'image') continue; if (!u && e.type === 'image' && e.w < 120) continue;
+        if (e.an || e.scrub || head(e) || big(e) || e.rot || e.mix || e.type === 'image' && !e.cd && e.w * e.h > PAGE.d * s.h * .5) continue; const u = unit(e); if (!u && e.type !== 'text' && e.type !== 'button' && e.type !== 'image') continue; if (!u && e.type === 'image' && e.w < 120) continue;
         if (e.type === 'text' && /^\D?\d[\d,.]*\s?[%+]?$/.test(e.text || '') && e.part === 'stats' && !/:/.test(e.text)) { e.an = 'count'; e.am = (e.am || 0) | 1; continue; }
-        const b = u && boxes[u], side = (b ? b[0] + b[2] : e.x * 2 + e.w) / 2 < PAGE.d / 2; e.an = M.an === 'side' ? (side ? 'from-left' : 'from-right') : M.an; e.at = first ? 'load' : 'scroll'; e.ad = M.ad; if (M.ae) e.ae = M.ae; e.adl = r1((e.cd ? Math.min(6, e.cd[1]) : 0) * .1 + (first ? .15 : 0)); e.am = (e.am || 0) | 1;
+        const b = u && boxes[u], side = (b ? b[0] + b[2] : e.x * 2 + e.w) / 2 < PAGE.d / 2; e.an = M.an === 'side' ? (side ? 'from-left' : 'from-right') : M.an; e.at = first ? 'load' : 'scroll'; e.ad = M.ad; if (M.ae) e.ae = M.ae; e.adl = r1((e.cd ? Math.min(4, e.cd[1]) : 0) * .08 + (first ? .1 : 0)); e.am = (e.am || 0) | 1;
         if (e.an === 'zoom' && b) for (const v of DEV) { if (!shown(e, v)) continue; const c = s.els.filter(q => unit(q) === u && shown(q, v)).map(q => eff(q, v)), x0 = Math.min(...c.map(q => q.x)), x1 = Math.max(...c.map(q => q.x + q.w)), y0 = Math.min(...c.map(q => q.y)), y1 = Math.max(...c.map(q => q.y + q.h)), g = eff(e, v), ao = `${Math.round(((x0 + x1) / 2 - g.x) / g.w * 100)}% ${Math.round(((y0 + y1) / 2 - g.y) / g.h * 100)}%`; if (v === 'd') e.ao = ao; else own(e, v).ao = ao; }
       }
     }); return p;
@@ -161,5 +163,5 @@ const Make = (() => {
     for (const e of L) if (e.text) { const f = e.font || p.font, from = { font: p.font, head: { font: e.size > 26 || f === was.font && was.font !== p.font ? f : '' } }; e.font = f; refont(e, from, { font: src.font, head: src.head }, weights); }
     p.font = src.font; p.head = { ...src.head }; p.fm = { ...src.fm, ...p.fm };
   }
-  return { alive, recolor, refresh, add, card, build, options, swap, clean, insert, fontsTo, site, cardOf, get cards() { return cards; }, get every() { return every; }, set demo(v) { demo = v; }, halt() { stop = true; } };
+  return { alive, recolor, refresh, add, card, build, options, swap, clean, insert, fontsTo, site, cardOf, get cards() { return cards; }, get every() { return every; }, set demo(v) { demo = v; }, set hide(v) { gone = v || []; }, forget(id) { cache.delete(id); }, halt() { stop = true; } };
 })();

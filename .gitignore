@@ -18,5 +18,7 @@
 /native/*
 !/native/*.swift
 !/native/extract.js
+!/native/record.js
+!/native/opened.js
 !/native/public.key
 .DS_Store

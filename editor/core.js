@@ -119,9 +119,9 @@ const TYPES = { text: 'Текст', button: 'Кнопка', image: 'Картин
 const bleeds = (g, view) => g.x <= 0 && g.x + g.w >= PAGE[view];
 
 function outerCss(e, g, u, view, web) {
-  const full = web && bleeds(g, view);
+  const full = web && !(e.type === 'image' && g.w > PAGE[view] * 1.05) && bleeds(g, view); // картинку шире экрана не ужимаем, лишнее обрежет блок
   return `left:${full ? 'calc(50% - 50vw)' : u(g.x)};top:${u(g.y)};width:${full ? '100vw' : u(g.w)};height:${e.type === 'text' ? 'auto' : u(g.h)};${web && e.type === 'text' && !e.rot ? `min-height:${u(g.h)};` : ''}` +
-    (e.rot ? `rotate:${num(e.rot)}deg;` : '') + (e.mix ? `mix-blend-mode:${cv(e.mix)};` : '') + (num(e.op, 100) !== 100 ? `opacity:${num(e.op, 100) / 100};` : '');
+    (e.rot ? `rotate:${num(e.rot)}deg;` : '') + (e.mx || e.my ? `scale:${e.mx ? -1 : 1} ${e.my ? -1 : 1};` : '') + (e.mix ? `mix-blend-mode:${cv(e.mix)};` : '') + (num(e.op, 100) !== 100 ? `opacity:${num(e.op, 100) / 100};` : '');
 }
 // Фигурная рамка картинки: контур из макета растягивается вместе с элементом.
 function maskCss(m) {
@@ -173,8 +173,7 @@ function onAccent() {
   return .2126 * r + .7152 * g + .0722 * b > .3 ? '#111111' : '#ffffff';
 }
 // Стили содержимого, одинаковые в редакторе и на готовом сайте.
-const BURGER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
-const menuInk = (s, m) => m.ink ? color(m.ink) : color(s.els.find(e => e.id === m.ids[0]).color || '@ink');
+const BURGER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path class="a" d="M4 7h16"/><path class="b" d="M4 12h16"/><path class="c" d="M4 17h16"/></svg>';
 const BASE_CSS = `.mb{position:absolute;display:grid;place-items:center;padding:0;border:0;background:none;cursor:pointer}.mb svg{width:calc(62%*var(--k,1));height:calc(62%*var(--k,1))}
 .e{position:absolute;box-sizing:border-box}.e>.i{display:block;width:100%;height:100%;box-sizing:border-box;overflow:hidden;text-decoration:none}
 .e.t-text>.i{white-space:pre-wrap;overflow-wrap:break-word;overflow:visible;height:auto}
@@ -297,10 +296,10 @@ function layout(sec, v) {
     for (const e of root) if (bleeds(e, 'd')) map[e.id] = { x: 0, y: 0, w: W, h };
     const a = row[0], z = row[row.length - 1], midl = row.slice(1, -1), ws = midl.map(wide), sum = ws.reduce((q, w) => q + w, 0), l = PAD + wide(a), gap = (W - PAD - wide(z) - l - sum) / (midl.length + 1);
     // Меню не помещается: ссылки уходят под кнопку-бургер справа.
-    if (gap < 14 && sec.menu !== false && midl.some(e => e.link)) menu = { x: W - PAD - 42, y: (h - 42) / 2, w: 42, h: 42 };
+    if ((gap < 14 || (isHead(sec) || sec.sticky || P.sections[0] === sec) && midl.filter(e => e.link).length > 1) && sec.menu !== false && midl.some(e => e.link)) menu = { x: W - PAD - 42, y: (h - 42) / 2, w: 42, h: 42 };
     const rr = W - PAD - wide(z) - (menu ? 54 : 0);
     setRow(a, PAD, Math.min(wide(a), rr - PAD - 12)); setRow(z, rr, wide(z));
-    if (midl.length && gap >= 14) { const g = Math.min(gap, 32); let x = l + (rr - l - sum - g * (midl.length - 1)) / 2; midl.forEach((e, i) => { setRow(e, x, ws[i]); x += ws[i] + g; }); }
+    if (midl.length && gap >= 14 && !menu) { const g = Math.min(gap, 32); let x = l + (rr - l - sum - g * (midl.length - 1)) / 2; midl.forEach((e, i) => { setRow(e, x, ws[i]); x += ws[i] + g; }); }
     else for (const e of midl) for (const q of deep([e])) map[q.id] = { x: PAD, y: 8, w: Math.min(q.w, 120), h: q.h, size: size(q), hide: true };
   } else {
     const only = !so.baked && root.length === 1 && bleeds(root[0], 'd'), base = tab ? 64 : 48;
@@ -315,14 +314,15 @@ function layout(sec, v) {
     if (e.type === 'text') g.h = height(e, g);
   }
   // Под бургером лежат скрытые на этом устройстве ссылки этого блока.
-  const ids = menu ? sec.els.filter(e => !e.hidden && e.link && e.type === 'text' && map[e.id].hide).map(e => e.id) : [];
-  return { h: Math.round(so.baked ? Math.max(so.h ?? 0, h) : so.h ?? h), map, menu: ids.length ? { ...menu, ids } : null };
+  if (v === 't' && so.baked && !menu && sec.menu !== false && (isHead(sec) || sec.roles && P.sections[0] === sec)) menu = tuck(sec, v, map);
+  const ids = menu ? tucked(sec, map) : [];
+  return { h: Math.round(so.baked ? Math.max(so.h ?? 0, h) : so.h ?? h), map, menu: ids.length || menu?.items?.length ? { ...menu, ids } : null };
 }
 // Закрепить места всех элементов блока на устройстве.
 function bake(sec, v) {
   if (v === 'd' || over(sec, v).baked) return;
   const l = layout(sec, v);
   for (const e of sec.els) { const g = l.map[e.id], o = own(e, v); for (const k of LOCAL) if (g[k] != null && !(k === 'h' && e.type === 'text')) o[k] ??= r1(g[k]); if (g.hide && !e.hidden) o.hide = true; }
-  Object.assign(own(sec, v), { h: l.h, baked: true, menu: l.menu ? { ...(l.menu.k ? { k: l.menu.k } : {}), x: l.menu.x, y: l.menu.y, w: l.menu.w, h: l.menu.h } : undefined });
+  Object.assign(own(sec, v), { h: l.h, baked: true, menu: l.menu ? (({ ids, ...m }) => m)(l.menu) : undefined });
 }
 const dropGeo = (e, v) => { for (const w of v ? [v] : ['t', 'm']) if (e.o?.[w]) for (const k of LOCAL) delete e.o[w][k]; };

@@ -23,7 +23,7 @@ swiftc native/icon.swift -o build/tmp/icon
 build/tmp/icon build/tmp/icon.iconset
 iconutil -c icns build/tmp/icon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 cp -R editor "$APP/Contents/Resources/"
-cp native/extract.js "$APP/Contents/Resources/"
+cp native/extract.js native/record.js native/opened.js "$APP/Contents/Resources/"
 # Макеты-примеры лежат в репозитории зашифрованными, ключ тот же.
 mkdir -p "$APP/Contents/Resources/examples"
 if [ -f examples.bin ]; then /usr/bin/openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:BUILD_KEY -in examples.bin | tar -xzf - -C "$APP/Contents/Resources/examples"; fi

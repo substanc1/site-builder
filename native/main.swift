@@ -124,23 +124,24 @@ func httpURL(_ v: String?) -> URL? {
 @MainActor final class Capture: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     private let size = NSSize(width: 1440, height: 900)
     private var web: WKWebView!, window: NSWindow!
-    private var person: CheckedContinuation<Bool, Never>?
+    private var person: CheckedContinuation<Bool, Never>?, locked = false // после открытия страница никуда не уходит, что бы мы на ней ни нажали
     private var failed: Error?, committed = false, loaded = false, status = 200
 
-    // Окно невидимо, и браузер не рисует кадры. Без этого не появятся значки и блоки, которые сайт показывает при прокрутке.
-    // Заодно запоминаем, каким был блок до появления: так узнаём анимацию. Бесконечные сцены замедляем, иначе они занимают всё время.
-    private let shim = """
-    {let n=0;window.requestAnimationFrame=f=>setTimeout(()=>f(performance.now()),++n<900?16:400);window.cancelAnimationFrame=clearTimeout;}
-    window.IntersectionObserver=class{constructor(f){this.f=f}observe(t){if(!t||!t.getBoundingClientRect)return;try{const s=getComputedStyle(t);if(!t.hasAttribute('data-sb-was'))t.setAttribute('data-sb-was',JSON.stringify([s.opacity,s.transform,s.transitionDuration,s.transitionDelay,s.transitionTimingFunction,s.translate,s.scale]))}catch{}setTimeout(()=>{const r=t.getBoundingClientRect();try{this.f([{isIntersecting:true,intersectionRatio:1,target:t,boundingClientRect:r,intersectionRect:r,rootBounds:null,time:performance.now()}],this)}catch{}},60)}unobserve(){}disconnect(){}takeRecords(){return[]}};
-    """
+    /// Скрипт из ресурсов программы. record.js записывает движение страницы и ведёт кадры: окно невидимо, сам браузер их не рисует.
+    private func script(_ name: String) throws -> String {
+        guard let u = Bundle.main.url(forResource: name, withExtension: "js"), let t = try? String(contentsOf: u, encoding: .utf8) else { throw Fail("не найден \(name).js") }
+        return t
+    }
 
     func run(_ first: URL, show: Bool) async throws -> [String: Any] {
         let c = WKWebViewConfiguration()
         c.websiteDataStore = .nonPersistent()
         c.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
         c.mediaTypesRequiringUserActionForPlayback = .all
-        c.userContentController.addUserScript(WKUserScript(source: shim, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        c.userContentController.addUserScript(WKUserScript(source: try script("record"), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: c)
+        // Иначе страница считает себя скрытой: переходы стоят, а таймеры срабатывают раз в секунду.
+        if web.responds(to: Selector(("_setWindowOcclusionDetectionEnabled:"))) { web.setValue(false, forKey: "windowOcclusionDetectionEnabled") }
         web.navigationDelegate = self
         web.uiDelegate = self
         window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: size.width, height: size.height), styleMask: show ? [.titled, .closable] : .borderless, backing: .buffered, defer: false)
@@ -154,6 +155,14 @@ func httpURL(_ v: String?) -> URL? {
         }
         if status == 404 { throw Fail("такой страницы на сайте нет (ошибка 404)") }
 
+        // Сначала просто смотрим: что движется само, что печатается, что появляется при прокрутке.
+        locked = true
+        _ = try await js("dispatchEvent(new Event('sb-idle'));return 1"); try await pause(4)
+        _ = try await js("dispatchEvent(new Event('sb-idle'));document.documentElement.style.setProperty('scroll-behavior','auto','important');return 1")
+        var look = 0.0; let deep = min(try await pageHeight(), 12000)
+        while look < deep { look += 300; _ = try await js("scrollTo(0,\(look));return 1"); try await pause(0.16) }
+        try await pause(0.8); _ = try await js("scrollTo(0,0);return 1"); try await pause(0.6)
+        _ = try await js("dispatchEvent(new Event('sb-mo'));return 1")
         // Прокрутка, чтобы подгрузились ленивые картинки и сработали анимации появления.
         _ = try await js("const s=document.createElement('style');s.id='sb-still';s.textContent='html{scroll-behavior:auto!important}*,*::before,*::after{transition:none!important}';document.head.append(s);for(const i of document.querySelectorAll('img[loading=lazy]'))i.loading='eager';return 1")
         var height = min(try await pageHeight(), 14000), y = 0.0
@@ -166,7 +175,7 @@ func httpURL(_ v: String?) -> URL? {
         let far = (try? await js("const o=new Set;for(const s of document.styleSheets){try{s.cssRules;for(const r of s.cssRules)if(r.styleSheet){try{r.styleSheet.cssRules}catch{o.add(r.styleSheet.href)}}}catch{if(s.href)o.add(s.href)}}for(const u of document.querySelectorAll('svg use')){const h=u.getAttribute('href')||u.getAttribute('xlink:href')||'';if(h&&h[0]!=='#')o.add(new URL(h,location.href).href.split('#')[0])}return [...o].slice(0,24)")) as? [String] ?? []
         sheets = await texts(far)
 
-        guard let src = Bundle.main.url(forResource: "extract", withExtension: "js"), let code = try? String(contentsOf: src, encoding: .utf8) else { throw Fail("не найден extract.js") }
+        let code = try script("extract"), tap = try script("opened")
         let layers = try await js(code, ["SHEETS": sheets, "FIRST": true], 60) as? String ?? "{\"sections\":[],\"els\":[]}"
         let title = web.title ?? ""
         // Тот же сайт на планшете и телефоне: места элементов берём настоящие, а не придумываем.
@@ -188,6 +197,11 @@ func httpURL(_ v: String?) -> URL? {
         #endif
         var out: [String: Any] = ["title": title, "shot": shot.base64EncodedString(), "layers": layers, "crops": pics.merging(await crops("")) { a, _ in a }, "url": web.url?.absoluteString ?? first.absoluteString]
         for (v, l) in other { out["layers_" + v] = l }
+        // Меню открываем в самом конце: после нажатия страница уже другая.
+        for (v, w) in [("m", 390.0), ("t", 834.0)] {
+            try await resize(w)
+            if let t = try? await js(tap, [:], 25) as? String, !t.isEmpty { out["menu_" + v] = t }
+        }
         return out
     }
     private var sheets: [String: String] = [:]
@@ -266,6 +280,8 @@ func httpURL(_ v: String?) -> URL? {
         window.setContentSize(NSSize(width: w, height: size.height)); web.frame = NSRect(x: 0, y: 0, width: w, height: size.height)
         try await pause(0.5)
         _ = try await js("scrollTo(0,0);\(settle)await Promise.race([Promise.all([...document.images].map(i=>{i.decoding='sync';return i.decode().catch(()=>0)})),new Promise(r=>setTimeout(r,4000))]);return 1")
+        // Некоторые сайты перестраивают шапку с задержкой: ждём, пока верх страницы перестанет меняться.
+        _ = try? await js("const sign=()=>{let n=0,s=document.documentElement.scrollHeight;for(const e of document.querySelectorAll('header *,nav *,[role=banner] *')){const r=e.getBoundingClientRect();if(r.top<300&&r.width&&r.height&&e.checkVisibility({opacityProperty:true,visibilityProperty:true})){n++;s+=r.left+r.top}if(n>600)break}return n+' '+Math.round(s)};let was='',same=0;for(let i=0;i<14&&same<3;i++){const now=sign();same=now===was?same+1:0;was=now;await new Promise(r=>setTimeout(r,220))}\(settle)return 1", [:], 6)
     }
     private func photo(_ width: Double) async throws -> Data {
         let height = min(try await pageHeight(), 14000)
@@ -325,11 +341,12 @@ func httpURL(_ v: String?) -> URL? {
         return .allow
     }
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
-        if a.navigationType == .linkActivated, let u = httpURL(a.request.url?.absoluteString) { w.load(URLRequest(url: u)) }
+        if !locked, a.navigationType == .linkActivated, let u = httpURL(a.request.url?.absoluteString) { w.load(URLRequest(url: u)) }
         return nil
     }
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
-        ["http", "https", "about", "data", "blob"].contains(a.request.url?.scheme?.lowercased() ?? "") ? .allow : .cancel
+        if locked, a.targetFrame?.isMainFrame ?? true { return a.request.url?.absoluteString.components(separatedBy: "#")[0] == w.url?.absoluteString.components(separatedBy: "#")[0] && a.request.url?.fragment != nil ? .allow : .cancel }
+        return ["http", "https", "about", "data", "blob"].contains(a.request.url?.scheme?.lowercased() ?? "") ? .allow : .cancel
     }
 }
 
@@ -656,7 +673,9 @@ enum Library {
         window.center()
         window.setFrameAutosaveName("main")
         #if SELFTEST
-        window.setFrameOrigin(NSPoint(x: -9000, y: -9000)) // проверка идёт незаметно
+        // Проверка идёт незаметно: прозрачное окно позади всех. За экраном macOS не рисует кадры, и анимации бы стояли.
+        web.setValue(false, forKey: "windowOcclusionDetectionEnabled")
+        window.alphaValue = 0.01; window.ignoresMouseEvents = true; window.setFrameOrigin(.zero)
         window.orderBack(nil)
         #else
         // Вперёд сами не лезем: при обычном запуске программу и так активирует macOS.
@@ -952,7 +971,7 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared, delegate = App()
     app.delegate = delegate
     #if SELFTEST
-    app.setActivationPolicy(.prohibited)
+    app.setActivationPolicy(.accessory)
     #else
     app.setActivationPolicy(.regular)
     #endif

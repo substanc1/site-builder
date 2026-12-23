@@ -7,16 +7,21 @@ const media = (v, css) => `@media${MEDIA[v]}{\n${css}}\n`;
 const SITE_CSS = () => `html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}body{margin:0;overflow-x:clip;background:${color('@bg')}}
 .s{position:relative;width:100%}.c{position:relative;height:100%;margin:0 auto}
 ${BASE_CSS}
-.mn{display:none;position:absolute;top:100%;left:calc(50% - 50vw);width:100vw;box-sizing:border-box;box-shadow:0 18px 30px rgba(0,0,0,.12)}.mn.open{display:block}.mn a{display:block;color:inherit;text-decoration:none}
+${MENU_CSS}
+.fd{display:grid;grid-template-rows:0fr;visibility:hidden;text-align:left;white-space:pre-line;transition:grid-template-rows .35s ease,visibility 0s .35s}.fd>span{overflow:hidden;min-height:0}.fd>span::before{content:'';display:block;height:.7em}.fd.open{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .35s ease}[data-fold]{cursor:pointer}[data-fold].t-image>.i{transition:rotate .3s}[data-fold].t-image.up>.i{rotate:180deg}.sld .e{transition:translate .35s ease,height .35s ease}.sld .s{transition:height .35s ease}.cur{border-right:.06em solid;margin-left:.04em;animation:cur 1s steps(2) infinite}@keyframes cur{50%{border-color:transparent}}
 .e{margin:0}.ph{width:100%;height:100%;background:rgba(128,128,128,.18)}
 ${DEV.map(v => `@media${MEDIA[v]}{:root{--u:min(${UMAX[v]}px,calc(100vw / ${PAGE[v]}))}.c{width:calc(${PAGE[v]} * var(--u))}.e>.i[data-on]:not([data-on~=${KEY[v]}]){display:none!important}}`).join('\n')}
 .e[data-ctl],.e[data-tab]{cursor:pointer}.e[data-ctl]:focus-visible,.e[data-tab]:focus-visible{outline:2px solid currentColor;outline-offset:2px}.e[data-car]>.i{transition:opacity .22s}.e.sw>.i{opacity:0!important}
 @media(prefers-reduced-motion:reduce){.e>.i{animation:none!important;transition:none!important}html{scroll-behavior:auto}}`;
-const SITE_JS = String.raw`document.documentElement.classList.add('js');
+const SITE_JS = () => String.raw`document.documentElement.classList.add('js');
 addEventListener('DOMContentLoaded',function(){
-  document.querySelectorAll('.mb').forEach(function(b){var n=b.nextElementSibling;function set(o){n.classList.toggle('open',o);b.setAttribute('aria-expanded',o)}b.onclick=function(){set(!n.classList.contains('open'))};n.onclick=function(e){if(e.target.closest('a'))set(false)};addEventListener('keydown',function(e){if(e.key==='Escape')set(false)})});
-  var io=new IntersectionObserver(function(list){list.forEach(function(x){if(x.isIntersecting){x.target.classList.add('on');io.unobserve(x.target)}})},{threshold:0.12});
-  document.querySelectorAll('.e[data-seen]').forEach(function(e){io.observe(e)});
+${MENU_JS}  var root=document.documentElement,still=root.dataset.still,calm=matchMedia('(prefers-reduced-motion:reduce)').matches,once='once' in root.dataset;
+  function all(q,r){return [].slice.call((r||document).querySelectorAll(q))}
+  // Следит за элементом: enter вызывается, когда он показался, leave, когда целиком ушёл с экрана. Поэтому появление играет каждый раз.
+  function watch(L,part,enter,leave){if(!('IntersectionObserver' in window)){L.forEach(enter);return}var io,see=function(l){l.forEach(function(x){var r=x.intersectionRatio,e=x.target;if(!x.isIntersecting){if(e.seenNow&&!once){e.seenNow=0;leave(e)}}else if(!e.seenNow&&(r>=part||x.intersectionRect.height>innerHeight*.3)){e.seenNow=1;enter(e)}})},T=[0,part/2,part,.5,.8];try{io=new IntersectionObserver(see,{root:document,threshold:T})}catch(e){io=new IntersectionObserver(see,{threshold:T})}L.forEach(function(e){io.observe(e)})}
+  // Начинаем, когда страница и шрифты готовы: иначе первый экран отыграет раньше, чем его увидят.
+  var go,ready=new Promise(function(r){go=r});if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){requestAnimationFrame(function(){requestAnimationFrame(go)})});setTimeout(go,1200);
+  if(still)all('.e[data-seen]').forEach(function(e){e.classList.add('on')});else ready.then(function(){watch(all('.e[data-seen]'),.12,function(e){e.classList.add('on')},function(e){e.classList.remove('on');all('.i',e).forEach(function(i){i.style.animation='none';i.offsetWidth;i.style.animation=''})})});
   // Если настоящий текст длиннее, растёт его карточка и сдвигается то, что под ней. Соседняя колонка стоит на месте.
   function grow(){document.querySelectorAll('.s').forEach(function(s){
     var E=[].slice.call(s.querySelectorAll('.e'));s.style.height='';E.forEach(function(e){e.style.translate='';e.style.height=''});
@@ -39,8 +44,18 @@ addEventListener('DOMContentLoaded',function(){
       back.concat(row.filter(function(o){return back.indexOf(o)<0})).forEach(function(o){var g=row.indexOf(o)>=0||o===card?d:o.a+o.h>=Math.min(line,H)-1||o.w>=W*0.7?all:d;o.h+=g;o.more+=g});
       q.h+=d;add+=all});
     E.forEach(function(o){if(o.down)o.e.style.translate='0 '+o.down+'px';if(o.more)o.e.style.height=o.h+'px'});if(add)s.style.height=H+add+'px'})}
-  function all(q,r){return [].slice.call((r||document).querySelectorAll(q))}
-  var still=document.documentElement.dataset.still,calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  // Вопросы и ответы: ответ раскрывается, всё ниже плавно сдвигается.
+  all('.fd').forEach(function(f){var k=f.closest('.e').dataset.fold,T=all('[data-fold="'+k+'"]'),h=f.closest('.i');h.setAttribute('role','button');h.tabIndex=0;h.setAttribute('aria-expanded','false');
+    function flip(){var o=!f.classList.contains('open');root.classList.add('sld');f.style.transition='none';f.classList.toggle('open',o);f.offsetHeight;grow();f.classList.toggle('open',!o);f.offsetHeight;f.style.transition='';f.classList.toggle('open',o);h.setAttribute('aria-expanded',o);T.forEach(function(e){e.classList.toggle('up',o)});clearTimeout(flip.t);flip.t=setTimeout(function(){root.classList.remove('sld')},500)}
+    T.forEach(function(e){e.addEventListener('click',function(x){if(x.target.closest('.fd'))return;x.preventDefault();flip()})});h.addEventListener('keydown',function(x){if(x.key==='Enter'||x.key===' '){x.preventDefault();flip()}})});
+  // Сменяющиеся слова: печатаются по буквам или меняются целиком.
+  if(!still&&!calm)all('[data-words]').forEach(function(e){var o=JSON.parse(e.dataset.words),n,w=o.w,box,i=0;var t=document.createTreeWalker(e,4);while(n=t.nextNode())if(n.data.indexOf(w[0])>=0&&n.parentNode.closest('.i').offsetWidth)break;if(!n)return;n=n.splitText(n.data.indexOf(w[0]));n.splitText(w[0].length);box=document.createElement('span');n.parentNode.replaceChild(box,n);box.appendChild(n);
+    if(o.k==='type'){box.className='cur';var c=w[0].length,back=w.length>1,dir=-1;if(!back){c=0;dir=1}(function step(){var s=w[i];box.textContent=s.slice(0,c)||'\u200b';if(dir>0&&c>=s.length){if(!back&&once)return;dir=-1;return setTimeout(step,o.hold||1500)}if(dir<0&&c<=0){dir=1;i=(i+1)%w.length;return setTimeout(step,300)}c+=dir;setTimeout(step,dir<0?o.ms*.6:o.ms)})()}
+    else{box.style.cssText='display:inline-block;transition:opacity .3s,transform .3s';setInterval(function(){box.style.opacity=0;box.style.transform='translateY(-.4em)';setTimeout(function(){i=(i+1)%w.length;box.textContent=w[i];box.style.transition='none';box.style.transform='translateY(.4em)';box.offsetWidth;box.style.transition='opacity .3s,transform .3s';box.style.opacity=1;box.style.transform='none'},300)},Math.max(1200,o.ms))}});
+  // Движение вслед за прокруткой: вид элемента зависит от того, где он сейчас на экране.
+  (function(){if(still||calm)return;var L=all('[data-scrub]').map(function(e){return{e:e,p:JSON.parse(e.dataset.scrub)}}),q=0;if(!L.length)return;function top(e){var y=0;for(;e;e=e.offsetParent)y+=e.offsetTop;return y}
+    function draw(){q=0;L.forEach(function(o){var k=(scrollY-o.y)/innerHeight,p=o.p,i=1;while(i<p.length-1&&p[i][0]<k)i++;var a=p[i-1],b=p[i],t=Math.max(0,Math.min(1,(k-a[0])/(b[0]-a[0]||1))),v=a.map(function(x,j){return x+(b[j]-x)*t});[].forEach.call(o.e.children,function(s){s=s.style;s.translate='calc('+v[1]+'*var(--u)) calc('+v[2]+'*var(--u))';s.rotate=v[3]+'deg';s.scale=v[4];if(!o.e.hasAttribute('data-seen'))s.opacity=v[5]})})}
+    function size(){L.forEach(function(o){o.y=top(o.e)});draw()}size();addEventListener('resize',size);addEventListener('load',size);addEventListener('scroll',function(){if(!q)q=requestAnimationFrame(draw)},{passive:true})})();
   // Наведение на карточку меняет все её части сразу.
   all('[data-h]').forEach(function(e){function t(o){all('[data-h="'+e.dataset.h+'"]').forEach(function(q){q.classList.toggle('hov',o)})}e.addEventListener('mouseenter',function(){t(true)});e.addEventListener('mouseleave',function(){t(false)})});
   // Карусели: место карточек не меняется, меняется их содержимое. Работает и там, где на экране видна одна карточка.
@@ -54,14 +69,15 @@ addEventListener('DOMContentLoaded',function(){
   function press(e,f,name){e.setAttribute('role','button');e.tabIndex=0;if(name)e.setAttribute('aria-label',name);e.addEventListener('click',function(x){x.preventDefault();var b=e.getBoundingClientRect();f(x.clientX&&x.clientX<b.left+b.width/2?-1:1)});e.addEventListener('keydown',function(x){if(e.dataset.ctl==='pair'&&(x.key==='ArrowLeft'||x.key==='ArrowRight')){f(x.key==='ArrowLeft'?-1:1);return}if(x.key==='Enter'||x.key===' '){x.preventDefault();f()}})}
   var run={};
   all('[data-ctl]').forEach(function(e){var c=e.dataset.ctl,k=e.dataset.to;if(c==='pause'){if(!(k in run))run[k]=true;press(e,function(){run[k]=!run[k]},'Пауза')}else if(c==='pair'){press(e,function(d){run[k]=false;car(k).go(d||1)},'Листать')}else press(e,function(){run[k]=false;car(k).go(c==='next'?1:-1)},c==='next'?'Вперёд':'Назад')});
+  all('[data-slider]').forEach(function(e){if(all('img.sl',e).length&&!(e.dataset.slider in run))run[e.dataset.slider]=true});
   if(!still&&!calm)Object.keys(run).forEach(function(k){setInterval(function(){if(run[k]&&!document.hidden)car(k).go(1)},5000)});
   // Вкладки: выбранная получает вид активной, карточки под ней листаются.
   var TAB={};all('[data-tab]').forEach(function(e){(TAB[e.dataset.tab]=TAB[e.dataset.tab]||[]).push(e)});
   Object.keys(TAB).forEach(function(k){var L=TAB[k],F=['color','backgroundColor','borderColor','textDecorationLine','boxShadow'],cur=+(L[0].dataset.on||0);function look(e){var c=getComputedStyle(e.firstElementChild),o={};F.forEach(function(f){o[f]=c[f]});return o}
     L.forEach(function(e){press(e,function(){var i=+e.dataset.i;if(i===cur)return;L.forEach(function(q){if(+q.dataset.i!==i)return;var a=L.filter(function(z){return +z.dataset.i===cur&&z.dataset.p===q.dataset.p})[0];if(!a)return;var x=look(a),y=look(q);F.forEach(function(f){q.firstElementChild.style[f]=x[f];a.firstElementChild.style[f]=y[f]})});if(e.dataset.to)car(e.dataset.to).go(i-cur);cur=i})})});
   // Цифры набегают, когда до них долистали.
-  function count(e){var i=e.firstElementChild,t=i.textContent,m=/^(\D*)(\d[\d,. ]*)(.*)$/.exec(t);if(!m||/:/.test(t)||/^0\d$/.test(t.trim())||still||calm)return;var raw=m[2].replace(/[ ,.]+$/,''),tail=m[2].slice(raw.length)+m[3],end=+raw.replace(/[^\d]/g,''),b=performance.now(),d=1400;if(!end)return;(function step(){var k=Math.min(1,(performance.now()-b)/d),v=String(Math.round(end*(1-Math.pow(1-k,3)))).padStart(1,'0');if(k<1){i.textContent=m[1]+(/[, .]/.test(raw)?v.replace(/\B(?=(\d{3})+$)/g,(/[, .]/.exec(raw)||[','])[0]):v)+tail;setTimeout(step,30)}else i.textContent=t})()}
-  if('IntersectionObserver' in window){var cn=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){cn.unobserve(x.target);count(x.target)}})},{threshold:0.6});all('[data-count]').forEach(function(e){cn.observe(e)})}
+  function count(e){var i=[].filter.call(e.children,function(n){return n.classList.contains('i')&&n.offsetWidth})[0]||e.firstElementChild,t=i.textContent,m=/^(\D*)(\d[\d,. ]*)(.*)$/.exec(t);if(!m||/:/.test(t)||/^0\d$/.test(t.trim())||still||calm)return;var raw=m[2].replace(/[ ,.]+$/,''),tail=m[2].slice(raw.length)+m[3],end=+raw.replace(/[^\d]/g,''),b=performance.now(),d=1400,run=e.run=(e.run||0)+1;if(!end)return;e.stop=function(){e.run++;i.textContent=t;e.stop=0};(function step(){if(e.run!==run)return;var k=Math.min(1,(performance.now()-b)/d),v=String(Math.round(end*(1-Math.pow(1-k,3))));if(k<1){i.textContent=m[1]+(/[, .]/.test(raw)?v.replace(/\B(?=(\d{3})+$)/g,(/[, .]/.exec(raw)||[','])[0]):v)+tail;setTimeout(step,30)}else{i.textContent=t;e.stop=0}})()}
+  ready.then(function(){watch(all('[data-count]'),.5,count,function(e){if(e.stop)e.stop()})});
   // Шапка сайта меняет вид после прокрутки.
   function top(){document.documentElement.classList.toggle('scr',scrollY>40)}if(document.querySelector('[data-scr]')){top();addEventListener('scroll',top,{passive:true})}
   grow();addEventListener('load',grow);addEventListener('resize',grow);if(document.fonts)document.fonts.ready.then(grow);
@@ -79,7 +95,7 @@ function secCss(s) {
     const q = eff(s, v), l = maps[v];
     if (over(s, v).hide) return media(v, `#b-${s.id}{display:none}\n`);
     let css = `#b-${s.id}{height:${U(l.h)};background:${color(q.bg)}${q.sticky ? ';position:sticky;top:0;z-index:50' : l.menu ? ';z-index:50' : ''}}\n`;
-    if (DEV.some(w => maps[w].menu)) css += l.menu ? `#mb-${s.id}{left:${U(l.menu.x)};top:${U(l.menu.y)};width:${U(l.menu.w)};height:${U(l.menu.h)};color:${menuInk(s, l.menu)}${l.menu.k ? ';--k:' + num(l.menu.k, 1) : ''}}\n#mn-${s.id}{top:max(100%,${U(l.menu.y + l.menu.h + 6)});background:${color(l.menu.bg || q.bg)};color:${menuInk(s, l.menu)};font-family:${fontCss('')};font-size:${U(18)};padding:${U(8)} 0 ${U(16)}}\n#mn-${s.id} a{padding:${U(12)} calc(50vw - ${U(PAGE[v] / 2 - SIDE[v])})}\n${s.els.filter(e => e.link && !l.menu.ids.includes(e.id)).map(e => `#mn-${s.id} [data-for=${e.id}]{display:none}\n`).join('')}` : `#mb-${s.id},#mn-${s.id}{display:none!important}\n`;
+    css += menuCss(s, v, maps);
     for (const b of s.els) {
       const on = seenOn(s, b, maps), g = l.map[b.id], id = '#' + b.id, e = eff(b, v);
       if (!on.length) continue;
@@ -88,42 +104,41 @@ function secCss(s) {
       css += `${id}{${outerCss(e, g, U, v, true)}}\n${id}>.i{${innerCss(e, g, U)}${at && at !== 'hover' ? `animation:${animValue({ ...e, at })};` : ''}${e.hv && !z ? `transition:all ${num(e.hd, .25)}s ${cv(e.he || 'ease')};` : ''}}\n`;
       if (e.hv) { css += z ? `${id}>.i>img{transition:transform ${num(e.hd, .4)}s ease}\n@media(hover:hover){${id}:hover>.i>img,${id}.hov>.i>img{transform:${cv(e.hv.tf)}}}\n` : `@media(hover:hover){${id}:hover>.i,${id}.hov>.i{${hoverCss(e.hv, U)}}}\n`; }
       if (e.sc) css += `${id}>.i{transition:all .3s}\n.scr ${id}>.i{${hoverCss(e.sc, U)}}\n`;
+      if (e.lp?.an) css += `${id}{animation:${animValue({ ...e.lp, at: 'loop' })}${e.lp.ao ? `;transform-origin:${cv(e.lp.ao)}` : ''}}\n`;
       if (e.fix) css += `html:not([data-still]) ${id}{position:fixed;z-index:60;left:calc(50vw + ${U(g.x - PAGE[v] / 2)});top:${U(g.y)}}\n`;
       if (at === 'hover') css += `${id}:hover>.i{animation:${animValue(e)}}\n`;
-      if (at === 'scroll') css += `.js ${id}:not(.on)>.i{animation-play-state:paused}\n`;
+      if (at === 'scroll' || at === 'load') css += `.js ${id}:not(.on)>.i{animation-play-state:paused}\n`;
     }
     return media(v, css);
   }).join('');
 }
-function menuHtml(s, maps) {
-  const ids = [...new Set(DEV.flatMap(v => maps[v].menu?.ids || []))]; if (!ids.length) return '';
-  return `\n<button class="mb" id="mb-${s.id}" type="button" aria-label="Меню" aria-expanded="false" aria-controls="mn-${s.id}">${BURGER}</button><nav class="mn" id="mn-${s.id}">${s.els.filter(e => ids.includes(e.id)).map(e => `<a data-for="${e.id}" href="${esc(href(e.link) || '#')}">${esc(e.text)}</a>`).join('')}</nav>`;
-}
+// Ответ под вопросом: свёрнут, раскрывается нажатием.
+const foldHtml = e => e.fold?.t ? `<span class="fd" style="width:${U(num(e.fold.w, e.w))};font-size:${U(num(e.fold.size, 16))};color:${color(e.fold.color || '@ink')};font-weight:${num(e.fold.weight, 400)};line-height:${num(e.fold.lh, 1.5)}"><span>${esc(e.fold.t)}</span></span>` : '';
 function secHtml(s, i, src, live) {
-  const maps = mapsOf(s), SL = slots();
+  const maps = mapsOf(s), SL = slots(), DD = dropFor(s, maps);
   return `<section class="s" id="b-${s.id}"><span id="${esc(secAnchor(s, i))}"></span><div class="c">\n` + s.els.map(e => {
     const on = seenOn(s, e, maps); if (!on.length) return '';
     const tag = e.type === 'text' ? autoTag(e) : 'div', l = !['form', 'html'].includes(e.type) && href(e.link);
     const name = l ? 'a' : e.type === 'text' ? 'span' : 'div', attrs = l ? `${e.type === 'box' || e.type === 'image' && e.cd ? ' tabindex="-1" aria-hidden="true"' : ''} href="${esc(l)}"${/^https?:/i.test(l) ? ' target="_blank" rel="noopener"' : ''}` : '';
     // Если текст или картинка на устройствах разные, в разметке лежат все варианты, CSS показывает нужный.
     const kinds = new Map(); for (const v of on) { const c = content(eff(e, v), src, live); kinds.set(c, [...(kinds.get(c) || []), KEY[v]]); }
-    const seen = on.some(v => { const q = eff(e, v); return q.an && q.an !== 'count' && whenOf(q) === 'scroll'; }), key = k => `${s.id}-${k}`, act = (e.ctl?.[1] ? ` data-ctl="${esc(e.ctl[0])}" data-to="${esc(key(e.ctl[1]))}"` : '') + (e.cd ? /^tabs?$/.test(e.cd[0]) ? ` data-tab="${esc(key(e.cd[0]))}" data-i="${num(e.cd[1])}" data-p="${esc(e.cd[2])}"${e.tabTo ? ` data-to="${esc(key(e.tabTo))}"` : ''}${e.tabOn != null ? ` data-on="${num(e.tabOn)}"` : ''}` : ` data-car="${esc(key(e.cd[0]))}" data-i="${num(e.cd[1])}" data-p="${esc(e.cd[2])}"` : '') + (e.slider ? ` data-slider="${esc(key('hero'))}"` : '') + (e.hg ? ` data-h="${esc(key(e.hg))}"` : '') + (on.some(v => eff(e, v).an === 'count') ? ' data-count' : '') + (e.sc ? ' data-scr' : '') + (e.fix ? ' data-fix' : '');
-    return `<${tag} class="e t-${e.type}" id="${e.id}"${SL[e.id] ? ` data-slot="${SL[e.id]}"` : ''}${seen ? ' data-seen' : ''}${act}>${[...kinds].map(([c, k]) => `<${name} class="i"${kinds.size > 1 ? ` data-on="${k.join(' ')}"` : ''}${attrs}>${c}</${name}>`).join('')}</${tag}>`;
+    const seen = on.some(v => { const q = eff(e, v); return q.an && q.an !== 'count' && ['scroll', 'load'].includes(whenOf(q)); }), key = k => `${s.id}-${k}`, act = (e.ctl?.[1] ? ` data-ctl="${esc(e.ctl[0])}" data-to="${esc(key(e.ctl[1]))}"` : '') + (e.cd ? /^tabs?$/.test(e.cd[0]) ? ` data-tab="${esc(key(e.cd[0]))}" data-i="${num(e.cd[1])}" data-p="${esc(e.cd[2])}"${e.tabTo ? ` data-to="${esc(key(e.tabTo))}"` : ''}${e.tabOn != null ? ` data-on="${num(e.tabOn)}"` : ''}` : ` data-car="${esc(key(e.cd[0]))}" data-i="${num(e.cd[1])}" data-p="${esc(e.cd[2])}"` : '') + (e.slider ? ` data-slider="${esc(key('hero'))}"` : '') + (e.hg ? ` data-h="${esc(key(e.hg))}"` : '') + (on.some(v => eff(e, v).an === 'count') ? ' data-count' : '') + (e.sc ? ' data-scr' : '') + (e.fix ? ' data-fix' : '') + (e.scrub ? ` data-scrub="${esc(JSON.stringify(e.scrub.map(q => q.map(n => num(n)))))}"` : '') + (e.tw?.w?.length ? ` data-words="${esc(JSON.stringify({ w: e.tw.w, k: e.tw.k, ms: num(e.tw.ms, 90), hold: num(e.tw.hold, 1500) }))}"` : '') + (e.fk ? ` data-fold="${esc(key(e.fk))}"` : '') + (DD[e.id] ? ` data-dd="${DD[e.id]}" aria-haspopup="true" aria-expanded="false"` : '');
+    return `<${tag} class="e t-${e.type}" id="${e.id}"${SL[e.id] ? ` data-slot="${SL[e.id]}"` : ''}${seen ? ' data-seen' : ''}${act}>${[...kinds].map(([c, k]) => `<${name} class="i"${kinds.size > 1 ? ` data-on="${k.join(' ')}"` : ''}${attrs}>${c}${foldHtml(e)}</${name}>`).join('')}</${tag}>`;
   }).filter(Boolean).join('\n') + menuHtml(s, maps) + '\n</div></section>';
 }
 // Элементы вместе с тем, как они выглядят на каждом устройстве, где видны.
 const looks = secs => secs.flatMap(s => { const maps = mapsOf(s); return s.els.flatMap(e => seenOn(s, e, maps).map(v => eff(e, v))); });
-const usedAnims = secs => new Set(looks(secs).filter(e => e.an && e.an !== 'count').map(e => e.an));
+const usedAnims = secs => new Set(looks(secs).flatMap(e => [e.an !== 'count' && e.an, e.lp?.an]).filter(Boolean));
 const usedFonts = () => { const f = new Set([P.font, ...looks(P.sections).flatMap(e => [e.font, ...(Array.isArray(e.rt) ? e.rt.map(q => q.font) : [])])]); return Object.keys(P.assets).filter(k => P.assets[k].kind === 'font' && (f.has(P.assets[k].family) || f.has(P.assets[k].of))); };
 const fontFaces = src => usedFonts().map(id => faceCss(P.assets[id], src(id))).join('\n');
 // Подключённые наборы шрифтов: Adobe Fonts или Google. Сами файлы в архив не попадают, стоит ссылка, как на обычном сайте.
 const okLink = u => /^https:\/\/[\w.-]+\/[^\s"'<>]*$/.test(u || '');
 const fontLinks = () => { const f = new Set([P.font, ...looks(P.sections).map(e => e.font)].map(fontKey)), L = FontBook.kits.filter(k => Object.entries(k.names || {}).some(([a]) => f.has(a))).map(k => k.url); return [...new Set([...(P.links || []), ...L])].filter(okLink).map(u => `<link rel="stylesheet" href="${esc(u)}">\n`).join(''); };
-const shell = (head, body) => `<!DOCTYPE html>\n<html lang="${/[а-яё]/i.test(all().map(e => e.text || '').join('')) || !all().some(e => e.text) ? 'ru' : 'en'}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${esc(P.name)}</title>\n${head}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+const shell = (head, body) => `<!DOCTYPE html>\n<html${P.once ? ' data-once' : ''} lang="${/[а-яё]/i.test(all().map(e => e.text || '').join('')) || !all().some(e => e.text) ? 'ru' : 'en'}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${esc(P.name)}</title>\n${head}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 const dataSrc = id => { const a = P.assets[id]; return a ? `data:${a.mime};base64,${a.data}` : ''; };
 function buildSingle() {
   const css = [fontFaces(dataSrc), SITE_CSS(), keyframes(usedAnims(P.sections)), ...P.sections.map(secCss)].join('\n');
-  return shell(`${fontLinks()}<style>${css}</style><script>${SITE_JS}<\/script>`, P.sections.map((s, i) => secHtml(s, i, dataSrc, 'preview')).join('\n'));
+  return shell(`${fontLinks()}<style>${css}</style><script>${SITE_JS()}<\/script>`, P.sections.map((s, i) => secHtml(s, i, dataSrc, 'preview')).join('\n'));
 }
 
 const LAT = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
@@ -167,7 +182,7 @@ const styleOf = e => {
   const t = ['text', 'button', 'form'].includes(e.type), a = e.an && { name: e.an, when: whenOf(e), seconds: num(e.ad, .8), delay: num(e.adl), easing: e.ae || Object.keys(EASES)[0] };
   return {
     text: e.text, color: t ? color(e.color || '@ink') : undefined, fontFamily: t ? fontCss(e.font) : undefined, fontWeight: t ? num(e.weight, 400) : undefined, lineHeight: t ? num(e.lh, 1.4) : undefined, letterSpacing: t && e.ls ? num(e.ls) + 'em' : undefined, textAlign: t ? e.align || 'left' : undefined, underline: t && e.ul ? 'да' : undefined, italic: t && e.it ? 'да' : undefined, uppercase: t && e.up ? 'да' : undefined,
-    background: e.bg ? color(e.bg) : undefined, radius: num(e.radius) || undefined, border: e.bw ? `${num(e.bw)}px solid ${color(e.bc || '@ink')}` : undefined, shadow: e.shadow || undefined, opacity: num(e.op, 100) !== 100 ? num(e.op, 100) / 100 : undefined, rotate: num(e.rot) || undefined, objectFit: ['image', 'video'].includes(e.type) ? e.fit || 'cover' : undefined, objectPosition: e.fx != null || e.fy != null ? `${num(e.fx, 50)}% ${num(e.fy, 50)}%` : undefined, animation: a || undefined,
+    background: e.bg ? color(e.bg) : undefined, mirror: e.mx || e.my ? [e.mx && 'horizontal', e.my && 'vertical'].filter(Boolean).join(' ') : undefined, radius: num(e.radius) || undefined, border: e.bw ? `${num(e.bw)}px solid ${color(e.bc || '@ink')}` : undefined, shadow: e.shadow || undefined, opacity: num(e.op, 100) !== 100 ? num(e.op, 100) / 100 : undefined, rotate: num(e.rot) || undefined, objectFit: ['image', 'video'].includes(e.type) ? e.fit || 'cover' : undefined, objectPosition: e.fx != null || e.fy != null ? `${num(e.fx, 50)}% ${num(e.fy, 50)}%` : undefined, animation: a || undefined,
     borderStyle: e.bw && e.bs || undefined, textShadow: e.ts || undefined, fontAxes: axes(e, e.weight).replace(/^[^:]*:|;$/g, '') || undefined, textGradient: e.gt || undefined, filter: e.flt || undefined, backdrop: e.bd || undefined, blend: e.mix || undefined, clip: e.clip || undefined, singleLine: e.nw ? 'да' : undefined, hover: e.hv ? hoverCss(e.hv, n => n + 'px').replace(/;+$/, '') : undefined, afterScroll: e.sc ? hoverCss(e.sc, n => n + 'px').replace(/;+$/, '') : undefined, fixedOnScreen: e.fix ? 'да' : undefined,
     ranges: richOk(e) ? e.rt.filter(q => Object.keys(q).length > 1).map(q => ({ ...q, ...(q.color ? { color: color(q.color) } : {}) })) : undefined
   };
@@ -190,16 +205,16 @@ function buildPackage() {
   files.push(
     { path: 'index.html', text: shell(fontLinks() + '<link rel="stylesheet" href="style.css">\n<script src="script.js"></script>', P.sections.map((s, i) => secHtml(s, i, src(''), true)).join('\n')) },
     { path: 'style.css', text: [fontFaces(src('')), SITE_CSS(), keyframes(usedAnims(P.sections)), ...P.sections.map(s => `/* ${s.name.replace(/\*\//g, '')} */\n` + secCss(s))].join('\n') },
-    { path: 'script.js', text: SITE_JS });
+    { path: 'script.js', text: SITE_JS() });
   const plan = P.sections.map((s, i) => {
     const maps = mapsOf(s), base = `${nn(i + 1)}-${slug(s.name) || 'block'}`, file = `sections/${base}.html`;
     files.push({ path: file, text: `<!-- ${s.name.replace(/--/g, '-')}. Общие стили и скрипт: style.css и script.js -->\n<style>\n${keyframes(usedAnims([s]))}\n${secCss(s)}</style>\n${secHtml(s, i, src('../'), true)}\n` });
     return {
       id: s.id, name: s.name, file, shot: base + '.png', anchor: secAnchor(s, i), note: s.note?.trim() || undefined,
-      ...Object.fromEntries(DEV.map(v => [KEY[v], over(s, v).hide ? 'hidden' : { height: maps[v].h, background: color(eff(s, v).bg), sticky: !!eff(s, v).sticky, menu: maps[v].menu ? { ...maps[v].menu, links: maps[v].menu.ids.map(id => { const e = s.els.find(q => q.id === id); return { text: e.text, link: href(e.link) }; }) } : undefined }])),
+      ...Object.fromEntries(DEV.map(v => [KEY[v], over(s, v).hide ? 'hidden' : { height: maps[v].h, background: color(eff(s, v).bg), sticky: !!eff(s, v).sticky, menu: maps[v].menu ? { ...maps[v].menu, links: (maps[v].menu.items?.length ? maps[v].menu.items.map(q => ({ text: q.t, link: href(q.l) || '#', sub: q.sub?.map(u => u.t) })) : maps[v].menu.ids.map(id => { const e = s.els.find(q => q.id === id), u = subOf(e, s); return { text: e.text, link: href(e.link), sub: u.length ? u.map(q => q.t) : undefined }; })), panel: panelOf(s, v, maps[v]) } : undefined }])),
       elements: s.els.map(e => {
         const on = seenOn(s, e, maps); if (!on.length) return null;
-        const main = styleOf(eff(e, on[0])), out = { id: e.id, type: e.type, name: e.name, tag: e.type === 'text' ? autoTag(e) : undefined, slot: SL[e.id], fields: e.fields, alt: e.alt, link: href(e.link) || undefined, note: e.note?.trim() || undefined, card: e.cd ? { set: e.cd[0], index: e.cd[1] + 1, part: e.cd[2] } : undefined, control: e.ctl ? { action: e.ctl[0], set: e.ctl[1] } : undefined, slides: e.slides?.map(k => path[k]).filter(Boolean), hoverGroup: e.hg, style: main };
+        const main = styleOf(eff(e, on[0])), out = { id: e.id, type: e.type, name: e.name, tag: e.type === 'text' ? autoTag(e) : undefined, slot: SL[e.id], fields: e.fields, alt: e.alt, link: href(e.link) || undefined, note: e.note?.trim() || undefined, card: e.cd ? { set: e.cd[0], index: e.cd[1] + 1, part: e.cd[2] } : undefined, control: e.ctl ? { action: e.ctl[0], set: e.ctl[1] } : undefined, slides: e.slides?.map(k => path[k]).filter(Boolean), hoverGroup: e.hg, submenu: isNav(e) && subOf(e, s).length ? subOf(e, s).map(q => ({ text: q.t, link: href(q.l) || '#' })) : undefined, words: e.tw, answer: e.fold?.t, onScroll: e.scrub, loop: e.lp ? { name: e.lp.an, seconds: num(e.lp.ad, 1), easing: e.lp.ae } : undefined, style: main };
         for (const v of DEV) {
           if (!on.includes(v)) { out[KEY[v]] = 'hidden'; continue; }
           const q = eff(e, v), g = maps[v].map[e.id], st = styleOf(q), diff = Object.fromEntries(Object.keys(st).filter(k => JSON.stringify(st[k]) !== JSON.stringify(main[k])).map(k => [k, st[k] ?? null]));
@@ -231,13 +246,19 @@ function fontNote() {
 // Что на сайте двигается и нажимается: второму Claude видно, что переносить и где это работает.
 function behaviour() {
   const E = P.sections.flatMap(s => s.els.map(e => ({ s, e }))), names = f => [...new Set(E.filter(q => f(q.e)).map(q => q.s.name))].join(', '), L = [], add = (f, t) => { const n = names(f); if (n) L.push(`${t} Блоки: ${n}.`); };
-  add(e => e.an && e.an !== 'count' && whenOf(e) !== 'loop' && whenOf(e) !== 'hover', '**Появление.** Элементы выезжают при загрузке или когда до них долистали. Ключевые кадры лежат в `style.css`, класс `on` ставит `script.js`.');
-  add(e => e.an && whenOf(e) === 'loop', '**Постоянное движение.** Анимация идёт по кругу, в том числе бегущая строка.');
+  add(e => e.an && e.an !== 'count' && whenOf(e) !== 'loop' && whenOf(e) !== 'hover', `**Появление.** Элементы появляются, когда до них долистали. ${P.once ? 'Каждый играет один раз.' : 'Когда элемент целиком ушёл с экрана и показался снова, появление играет заново. Так и задумано: не отключай наблюдение после первого показа.'} Ключевые кадры лежат в \`style.css\`, место помечено \`data-seen\`, класс \`on\` ставит и снимает \`script.js\`. Старт первого экрана ждёт загрузки шрифтов.`);
+  add(e => e.an && whenOf(e) === 'loop' || e.lp, '**Постоянное движение.** Анимация идёт по кругу, в том числе бегущая строка. Если у элемента есть и появление, и постоянное движение, второе стоит на внешней обёртке `.e`, а первое на вложенной `.i`.');
+  add(e => e.scrub, '**Движение вслед за прокруткой** (параллакс и похожее). В `data-scrub` лежит список точек: положение элемента на экране в долях высоты окна, сдвиг x и y, поворот, масштаб, прозрачность. Между точками вид меняется плавно.');
+  add(e => e.tw, '**Сменяющиеся слова.** В `data-words` список слов `w`, способ `k` (`type` печатает по буквам, `swap` меняет целиком), скорость `ms` и пауза `hold` в миллисекундах.');
+  add(e => e.fold, '**Вопросы и ответы.** Строка с `data-fold` раскрывает вложенный ответ `.fd`, всё ниже плавно сдвигается, стрелка поворачивается.');
   add(e => e.an === 'count', '**Счётчики.** Число набегает от нуля, атрибут `data-count`. Конечный текст в разметке уже верный.');
   add(e => e.hv || e.an && whenOf(e) === 'hover', '**Наведение.** Правила `:hover` и `.hov` в `style.css`. Части одной карточки с общим `data-h` меняются вместе.');
   add(e => e.ctl && e.ctl[1], '**Листание.** Стрелки и пауза отмечены `data-ctl`, карточки `data-car`, картинки первого экрана `data-slider`. Новую карточку добавляй в тот же набор со следующим `data-i`.');
   add(e => e.cd && /^tabs?$/.test(e.cd[0]), '**Вкладки.** Отмечены `data-tab`, выбранная получает вид активной.');
   add(e => e.sc, '**Шапка после прокрутки** меняет вид: класс `scr` на `<html>`.'); add(e => e.fix, '**Закреплено на экране** при прокрутке, атрибут `data-fix`.');
+  const M = P.sections.filter(s => !over(s, 't').hide && layout(s, 't').menu || !over(s, 'm').hide && layout(s, 'm').menu);
+  if (M.length) L.unshift(`**Меню на планшете и телефоне.** Вместо строки ссылок стоит кнопка \`.mb\`. Нажатие открывает панель \`.mn\` поверх страницы: она выезжает, пункты появляются друг за другом, три полоски складываются в крестик, фон темнеет, страница под панелью не прокручивается. Закрывают крестик, нажатие на фон, клавиша Esc и переход по пункту. Подпункты раскрываются стрелкой \`.mt\`. Вид открытой панели: \`reference/tablet/menu-open.png\` и \`reference/phone/menu-open.png\`. Блоки: ${M.map(s => s.name).join(', ')}.`);
+  const D = P.sections.filter(s => drops(s, mapsOf(s)).length); if (D.length) L.splice(M.length ? 1 : 0, 0, `**Выпадающие списки.** Ссылка с \`data-dd\` открывает список \`.dd\` при наведении, нажатии и с клавиатуры.${P.admin.fill ? ' Подпункты вида «Page 1» временные: настоящие приходят из админки, места отмечены `data-slot` вида `header-link-2-sub-1`. Если подпунктов нет, убери и список, и стрелочку у ссылки.' : ''} Блоки: ${D.map(s => s.name).join(', ')}.`);
   return L.length ? `## Как сайт себя ведёт\n\nВсё это уже работает в эталоне: открой \`index.html\` и попробуй. Перенеси вместе с \`script.js\`, не заменяй своими эффектами.\n\n${bullets(L)}\n- Если в системе включено «Уменьшить движение», анимации отключаются. На снимках в \`reference/\` движение остановлено нарочно.\n\n` : '';
 }
 function promptText(plan, refs) {
@@ -290,7 +311,8 @@ ${kind === 'repeat' ? '' : '6. Работай в черновике. Перед 
 - Порядок, размеры и места элементов совпадают с эталоном на всех трёх ширинах, расхождение не больше 2 px.${P.admin.fill ? ' Исключение: блок, который вырос под настоящий текст.' : ''}
 - ${P.admin.fill ? 'Там, где данных из админки ещё нет, тексты совпадают с эталоном дословно. Цвета' : 'Тексты совпадают дословно, цвета'}, шрифты, скругления и тени те же.
 - То, что скрыто или изменено только на одном устройстве, скрыто или изменено только там.
-- Анимации, наведение, листание и вкладки работают так же и запускаются в тот же момент. Ссылки ведут туда же.
+- Анимации, наведение, листание и вкладки работают так же и запускаются в тот же момент. Прокрути страницу вниз, вверх и снова вниз: ${P.once ? 'появление играет один раз' : 'появление должно сыграть каждый раз'}. Ссылки ведут туда же.
+- Меню открывается и закрывается на планшете и телефоне, все пункты видны и читаются.
 - Нет горизонтальной прокрутки.
 - В конце перечисли, что совпало, а что не удалось повторить и почему.
 
@@ -310,7 +332,7 @@ function specText(plan) {
   const pos = g => g === 'hidden' ? 'скрыт' : `x ${g.x}, y ${g.y}, ${g.w}×${g.h}${g.fontSize ? `, шрифт ${g.fontSize}` : ''}`;
   const anim = a => a ? `${animLabel(a.name)}, ${TRIGGERS[a.when].toLowerCase()}, ${a.seconds} с${a.delay ? `, задержка ${a.delay} с` : ''}` : 'нет';
   const show = (k, v) => k === 'animation' ? anim(v) : k === 'ranges' ? (v || []).map(q => `«${cell(q.t ?? q.text ?? '')}» ${Object.entries(q).filter(([f]) => !['t', 'text'].includes(f)).map(([f, x]) => `${f}: ${x}`).join(', ')}`).join('; ') || 'нет' : v == null ? 'нет' : cell(v);
-  const RU = { text: 'текст', color: 'цвет', fontFamily: 'шрифт', fontWeight: 'толщина', lineHeight: 'высота строки', letterSpacing: 'разрядка', textAlign: 'выравнивание', underline: 'подчёркивание', italic: 'курсив', uppercase: 'прописные', background: 'фон', radius: 'скругление', border: 'рамка', shadow: 'тень', opacity: 'прозрачность', rotate: 'поворот', objectFit: 'заполнение', objectPosition: 'кадр', animation: 'анимация', borderStyle: 'вид рамки', textShadow: 'тень текста', textGradient: 'градиент текста', filter: 'фильтр', backdrop: 'размытие под элементом', blend: 'наложение', clip: 'обрезка', singleLine: 'в одну строку', hover: 'при наведении', afterScroll: 'после прокрутки', fixedOnScreen: 'закреплён на экране', ranges: 'части текста' };
+  const RU = { mirror: 'отражение', text: 'текст', color: 'цвет', fontFamily: 'шрифт', fontWeight: 'толщина', lineHeight: 'высота строки', letterSpacing: 'разрядка', textAlign: 'выравнивание', underline: 'подчёркивание', italic: 'курсив', uppercase: 'прописные', background: 'фон', radius: 'скругление', border: 'рамка', shadow: 'тень', opacity: 'прозрачность', rotate: 'поворот', objectFit: 'заполнение', objectPosition: 'кадр', animation: 'анимация', borderStyle: 'вид рамки', textShadow: 'тень текста', textGradient: 'градиент текста', filter: 'фильтр', backdrop: 'размытие под элементом', blend: 'наложение', clip: 'обрезка', singleLine: 'в одну строку', hover: 'при наведении', afterScroll: 'после прокрутки', fixedOnScreen: 'закреплён на экране', ranges: 'части текста' };
   return `# ТЗ: ${P.name}
 
 Размеры в пикселях макета: компьютер ${PAGE.d}, планшет ${PAGE.t}, телефон ${PAGE.m}. x и y отсчитываются от левого верхнего угла блока, центр страницы: ${PAGE.d / 2}, ${PAGE.t / 2} и ${PAGE.m / 2}.
@@ -325,13 +347,13 @@ ${plan.map((s, i) => `## ${i + 1}. ${s.name}
 
 Код: \`${s.file}\`. Снимок: \`reference/<устройство>/${s.shot}\`. Якорь: \`#${s.anchor}\`.${s.note ? `\nЗадача: ${s.note.replace(/\n/g, ' ')}` : ''}
 
-${bullets(Object.keys(NAMES).map(k => `${NAMES[k]}: ${s[k] === 'hidden' ? 'блок скрыт' : `высота ${s[k].height}, фон \`${s[k].background}\`${s[k].sticky ? ', закреплён сверху' : ''}${s[k].menu ? `, кнопка меню x ${s[k].menu.x}, y ${s[k].menu.y}, ${s[k].menu.w}×${s[k].menu.h}, под ней: ${s[k].menu.links.map(l => l.text).join(', ')} (вид открытого меню: \`reference/${k}/menu-open.png\`)` : ''}`}`))}
+${bullets(Object.keys(NAMES).map(k => `${NAMES[k]}: ${s[k] === 'hidden' ? 'блок скрыт' : `высота ${s[k].height}, фон \`${s[k].background}\`${s[k].sticky ? ', закреплён сверху' : ''}${s[k].menu ? `, кнопка меню x ${s[k].menu.x}, y ${s[k].menu.y}, ${s[k].menu.w}×${s[k].menu.h}, под ней: ${s[k].menu.links.map(l => l.text + (l.sub ? ` (${l.sub.join(', ')})` : '')).join(', ')}, панель: фон \`${s[k].menu.panel.bg}\`, текст \`${s[k].menu.panel.ink}\`, размер ${s[k].menu.panel.size}, ширина ${s[k].menu.panel.w || 'весь экран'}, появление: ${({ right: 'справа', left: 'слева', drop: 'сверху', fade: 'плавно', zoom: 'с увеличением' })[s[k].menu.panel.mv]} (вид открытого меню: \`reference/${k}/menu-open.png\`)` : ''}`}`))}
 
 | Элемент | Компьютер | Планшет | Телефон |
 |---|---|---|---|
 ${s.elements.map(e => `| \`#${e.id}\` ${TYPES[e.type].toLowerCase()}${e.slot ? ` \`${e.slot}\`` : ''}${e.style.text ? ` «${cell(e.style.text)}»` : ''} | ${pos(e.desktop)} | ${pos(e.tablet)} | ${pos(e.phone)} |`).join('\n')}
 
-${bullets(s.elements.map(e => `\`#${e.id}\`: ${[...Object.entries(e.style).filter(([k, v]) => v != null && k !== 'text' && !(k === 'fontFamily' && v === fontCss(''))).map(([k, v]) => `${RU[k]} ${show(k, v)}`), e.tag && `тег ${e.tag}`, e.link && `ссылка ${e.link}`, e.card && `карточка ${e.card.index} набора ${e.card.set}`, e.control && `управление: ${({ next: 'вперёд', prev: 'назад', pause: 'пауза' })[e.control.action] || e.control.action}`, e.slides?.length && `слайды: ${e.slides.join(', ')}`, e.alt && `описание «${cell(e.alt)}»`].filter(Boolean).join('; ') || 'без особых стилей'}${Object.keys(NAMES).filter(k => e[k].changes).map(k => `. **${NAMES[k]}, отличия:** ${Object.entries(e[k].changes).map(([f, v]) => `${RU[f]} ${show(f, v)}`).join('; ')}`).join('')}`))}
+${bullets(s.elements.map(e => `\`#${e.id}\`: ${[...Object.entries(e.style).filter(([k, v]) => v != null && k !== 'text' && !(k === 'fontFamily' && v === fontCss(''))).map(([k, v]) => `${RU[k]} ${show(k, v)}`), e.tag && `тег ${e.tag}`, e.link && `ссылка ${e.link}`, e.card && `карточка ${e.card.index} набора ${e.card.set}`, e.control && `управление: ${({ next: 'вперёд', prev: 'назад', pause: 'пауза' })[e.control.action] || e.control.action}`, e.slides?.length && `слайды: ${e.slides.join(', ')}`, e.submenu && `подпункты: ${e.submenu.map(q => cell(q.text)).join(', ')}`, e.words && `слова по очереди: ${e.words.w.map(cell).join(', ')}`, e.answer && `ответ по нажатию «${cell(e.answer)}»`, e.onScroll && 'движется вслед за прокруткой', e.loop && `постоянно движется: ${animLabel(e.loop.name)}, ${e.loop.seconds} с`, e.alt && `описание «${cell(e.alt)}»`].filter(Boolean).join('; ') || 'без особых стилей'}${Object.keys(NAMES).filter(k => e[k].changes).map(k => `. **${NAMES[k]}, отличия:** ${Object.entries(e[k].changes).map(([f, v]) => `${RU[f]} ${show(f, v)}`).join('; ')}`).join('')}`))}
 `).join('\n')}`;
 }
 // Кнопка «Сохранить»: весь сайт, исходник и промт собираются в один ZIP прямо на этом Mac.

@@ -212,7 +212,7 @@
 #mk .dev-b{position:relative;box-sizing:content-box;aspect-ratio:auto!important}#mk .dev-b iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#fff}
 #mk .des>button{display:block;width:100%;height:auto;aspect-ratio:4/3;padding:0;overflow:hidden;border-radius:var(--r2);background:#fff}#mk .des>button img{display:block;width:100%;height:auto}#mk .des>button:hover{box-shadow:0 0 0 2px var(--ink)}
 #mk .des-t span{min-width:0;overflow:hidden;text-overflow:ellipsis}#mk .des-t small{flex:none}
-#mk .des-d{display:flex;align-items:center}#mk .des-d button{margin-left:auto;min-height:0;height:20px;padding:0 6px;background:none;color:var(--dim)}#mk .des-d button:hover{color:var(--danger)}
+#mk .des-d{display:flex;align-items:center}#mk .des-d button{margin-left:auto;flex:none;min-height:0;height:20px;padding:0 6px;background:none;color:var(--dim)}#mk .des-d button:hover{color:var(--danger)}
 #mk .kit-ico img{width:22px;height:22px;object-fit:contain}#mk .kit-ico{background:#c9ccd1}#mk .kit-ico:hover{background:#c9ccd1}
 #mk .kit-pals,#mk .kit-fonts,#mk .kit-btns{max-height:200px;overflow:auto;padding:2px;margin:-2px}
 #mk .alt .mini{margin-bottom:3px}#mk .alt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
@@ -227,3 +227,6 @@
 #mk .mine-i{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}#mk .mine-i input{width:18px;height:18px;margin:0;flex:none}#mk .mine-i span{flex:1;min-width:0}#mk .mine-i b{display:block;font-weight:600}#mk .mine-i small{color:var(--dim);font-size:12px;line-height:1.35;display:block}
 #mk .mine-i i{flex:none;min-width:34px;text-align:center;font-style:normal;font-size:12px;padding:2px 8px;border-radius:20px;color:var(--dim);background:var(--fill)}#mk .mine-i i.has{background:var(--ac);color:var(--on)}
 #mk .mine-2{display:grid;grid-template-columns:1fr 1fr;gap:16px}#mk .mine-2 .seg{margin-top:10px;width:max-content}#mk .mine-2 input{flex:1;min-width:0}#mk .mine-k{display:flex;align-items:center;gap:8px;padding:8px 0 0}#mk .mine-k span{flex:1}
+#mk .chosen{display:flex;align-items:center;gap:12px;margin-top:10px;padding:8px;border-radius:var(--r2);background:var(--fill)}
+#mk .chosen img{flex:none;width:64px;height:64px;object-fit:cover;object-position:top;border-radius:6px;background:#fff}#mk .chosen span{flex:1;min-width:0}#mk .chosen b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#mk .chosen small{color:var(--dim);font-size:12px}
+#mk .danger{color:var(--danger)}

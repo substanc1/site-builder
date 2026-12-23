@@ -57,12 +57,15 @@ const docText = () => { const { assets, saved, file, ...rest } = P; return JSON.
 const hash = t => { let a = 5381, b = 52711; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = a * 33 ^ c; b = b * 31 + c | 0; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
 const isSaved = () => !!P.saved && P.saved === hash(docText());
 let saveT;
+let aside = false; // разбираем сайт в стороне, открытый проект не трогаем
 function commit() {
+  if (aside) return;
   let t = docText(); if (t === lastSnap) return; if (lastSnap && scope[view] === 'here' && !P.own?.[view]) { P.own = { ...P.own, [view]: 1 }; t = docText(); }
   if (lastSnap) undoS.push(lastSnap); if (undoS.length > 150) undoS.shift();
   redoS.length = 0; lastSnap = t; autosave(); bar();
 }
-function autosave() { clearTimeout(saveT); if (native) saveT = setTimeout(() => call('autosave', { text: JSON.stringify(P) }).catch(e => toast('Автосохранение не удалось: ' + e.message)), 1500); }
+const later = () => { saveT = setTimeout(() => aside ? later() : autosave(), 1500); }; // сайт ещё разбирается в стороне
+function autosave() { if (aside) return; clearTimeout(saveT); if (native) saveT = setTimeout(() => aside ? later() : call('autosave', { text: JSON.stringify(P) }).catch(e => toast('Автосохранение не удалось: ' + e.message)), 1500); }
 function travel(from, to) { if (!from.length) return; to.push(docText()); lastSnap = from.pop(); P = { ...JSON.parse(lastSnap), assets: P.assets }; const ids = new Set(all().map(e => e.id)); sel = sel.filter(i => ids.has(i)); if (!P.sections.some(s => s.id === secSel)) secSel = null; autosave(); render(); }
 function load(p) {
   if (!p || typeof p !== 'object' || !Array.isArray(p.sections) || !p.assets) throw new Error('Это не файл проекта');
@@ -72,8 +75,10 @@ function load(p) {
   P.anims = P.anims.map(a => ({ name: String(a.name).replace(/[^\w-]/g, ''), body: parseKeyframes(`@keyframes x{${a.body}}`).x || '' })).filter(a => a.name && a.body);
   for (const s of P.sections) { if (!okId(s.id)) s.id = uid(); s.els = (s.els || []).filter(e => TYPES[e.type]); for (const e of s.els) { if (!okId(e.id)) e.id = uid(); for (const k of ['x', 'y', 'w', 'h']) e[k] = num(e[k], 10); if (e.asset && !okId(e.asset)) delete e.asset; if (e.slides) e.slides = [].concat(e.slides).filter(okId); fixOver(e, okId); } fixOver(s, okId); }
   for (const k in urls) { URL.revokeObjectURL(urls[k]); delete urls[k]; }
-  undoS.length = redoS.length = 0; sel = []; secSel = null; trace = null; loadFonts(); lastSnap = docText(); render(); fit();
+  undoS.length = redoS.length = 0; sel = []; secSel = null; trace = null; loadFonts(); enliven(); lastSnap = docText(); render(); fit();
 }
+// Сайты, собранные до появления движения, получают его при открытии. Ручные анимации остаются.
+function enliven() { if (!P.skeleton || P.motion || typeof Mine === 'undefined' || !Mine.S.set) return false; const was = isSaved(); Make.alive(P, Mine.S.on.motion); if (was) P.saved = hash(docText()); return true; }
 function fixOver(e, okId) { if (!e.o || typeof e.o !== 'object') { delete e.o; return; } const o = {}; for (const v of ['d', 't', 'm']) { const q = e.o[v]; if (!q || typeof q !== 'object') continue; for (const k of LOCAL) if (k in q && !Number.isFinite(q[k])) delete q[k]; if (q.asset && !okId(q.asset)) delete q.asset; o[v] = q; } e.o = o; }
 function loadFonts() { const L = Object.values(P.assets).filter(a => a.kind === 'font'), cur = P; Promise.all(L.map(a => faceOn(a).catch(() => toast('Шрифт не читается: ' + a.name)))).then(() => { if (P !== cur && !L.some(a => Object.values(P.assets).includes(a))) return; settleFonts(P); all().forEach(fitText); render(); }); }
 
@@ -88,12 +93,12 @@ function draw() {
   lay = {}; if (view !== 'd') for (const s of P.sections) lay[s.id] = layout(s, view);
   $('#kf').textContent = keyframes(new Set([...Object.keys(ANIMS), ...P.anims.map(a => a.name)]));
   stage.style.width = PAGE[view] + 'px'; page.style.background = color('@bg'); stage.dataset.device = view;
-  page.innerHTML = P.sections.length ? P.sections.map(s => secHid(s) ? '' : `<div class="s${s.id === secSel ? ' sel' : ''}" data-sec="${s.id}" style="height:${secH(s)}px;background:${esc(color(eff(s, view).bg))}">${s.els.map(e => elHtml(e, s)).join('')}${lay[s.id]?.menu ? `<span class="mb" style="left:${lay[s.id].menu.x}px;top:${lay[s.id].menu.y}px;width:42px;height:42px;color:${menuInk(s, lay[s.id].menu)}" title="Кнопка меню. Открывается в «Просмотре»">${BURGER}</span>` : ''}</div>`).join('') : emptyHtml();
+  page.innerHTML = P.sections.length ? P.sections.map(s => secHid(s) ? '' : `<div class="s${s.id === secSel ? ' sel' : ''}" data-sec="${s.id}" style="height:${secH(s)}px;background:${esc(color(eff(s, view).bg))}">${s.els.map(e => elHtml(e, s)).join('')}${lay[s.id]?.menu ? `<span class="mb" style="left:${lay[s.id].menu.x}px;top:${lay[s.id].menu.y}px;width:${lay[s.id].menu.w}px;height:${lay[s.id].menu.h}px;color:${inkOf(s, view, lay[s.id])}${lay[s.id].menu.chip ? `;background:${lay[s.id].menu.chip};border-radius:${lay[s.id].menu.cr || 0}px` : ''}${lay[s.id].menu.k ? `;--k:${lay[s.id].menu.k}` : ''}" title="Кнопка меню. Открывается в «Просмотре»">${BURGER}</span>` : ''}</div>`).join('') : emptyHtml();
   const tr = $('#trace'), on = trace && view === 'd' && P.assets[trace.asset]; tr.style.display = on ? 'block' : 'none'; if (on) { tr.src = srcOf(trace.asset); tr.style.opacity = trace.op; }
   size(); overlay();
 }
 const emptyHtml = () => `<div class="empty"><h2>С чего начнём?</h2><p>Возьмите готовую структуру, добавьте блоки слева или разберите сайт на вкладке «Примеры».</p>${native ? '<p><button class="primary big" data-cmd="make">Собрать сайт по стилю</button></p>' : ''}<div class="starts">${Object.keys(STARTERS).map(k => `<button data-start="${k}"><span class="mini"><span class="mini-in">${STARTERS[k].map(b => thumb(BLOCKS[b]())).join('')}</span></span><b>${k}</b><span>${STARTERS[k].length} ${STARTERS[k].length < 5 ? 'блока' : 'блоков'}</span></button>`).join('')}</div></div>`;
-function render() { draw(); panel(); inspector(); bar(); }
+function render() { if (aside) return; draw(); panel(); inspector(); bar(); }
 function size() { stage.style.transform = `scale(${zoom})`; stage.style.setProperty('--z', zoom); const h = page.offsetHeight; $('#sizer').style.cssText = `width:${PAGE[view] * zoom}px;height:${h * zoom + 40}px`; $('#zoom').textContent = Math.round(zoom * 100) + '%'; }
 function bounds(list) { const b = list.map(absBox); if (!b.length) return null; const x = Math.min(...b.map(q => q.x)), y = Math.min(...b.map(q => q.y)); return { x, y, w: Math.max(...b.map(q => q.x + q.w)) - x, h: Math.max(...b.map(q => q.y + q.h)) - y }; }
 const HD = { nw: [0, 0], n: [.5, 0], ne: [1, 0], e: [1, .5], se: [1, 1], s: [.5, 1], sw: [0, 1], w: [0, .5] };
@@ -123,7 +128,7 @@ function thumb(sec, w = 228) {
 const presetSec = q => { if (q.section) return q.section; const [x, w] = span(q.els), y = Math.min(...q.els.map(e => e.y)), h = Math.max(...q.els.map(e => e.y + e.h)) - y; return { h: h + 80, bg: '@bg', els: q.els.map(e => ({ ...e, x: e.x - x + (PAGE.d - w) / 2, y: e.y - y + 40 })) }; };
 const refCard = r => `<div class="ref" data-ref="${r.id}">${P.assets[r.asset] ? `<img src="${srcOf(r.asset)}" alt="">` : ''}<b>${esc(r.name)}</b>
   <label class="f"><span>Что взять из примера</span><textarea data-refnote="${r.id}" placeholder="Например: шапку и сетку карточек">${esc(r.note)}</textarea></label>
-  ${r.url && native ? `<button data-act="split" class="primary">Разобрать на слои</button>` : ''}<button data-act="trace">${trace?.asset === r.asset ? 'Убрать подложку' : 'Подложить под холст'}</button><button data-act="delref">Удалить пример</button></div>`;
+  ${r.url && native ? `<button data-act="split" class="primary">Разобрать на слои</button>${r.lib && Make.cardOf(r.lib) ? '<p class="hint ok">Принят в макеты, участвует в сборке.</p>' : '<button data-act="accept" title="Блоки этого сайта начнут участвовать в сборке">Принять в макеты</button>'}` : ''}<button data-act="trace">${trace?.asset === r.asset ? 'Убрать подложку' : 'Подложить под холст'}</button><button data-act="delref">Удалить пример</button></div>`;
 function panel() {
   const p = $('#panel'), top = p.scrollTop, A = Object.entries(P.assets).filter(([, a]) => a.kind !== 'ref');
   if (tab === 'blocks') p.innerHTML = `<h3>Элементы</h3><div class="grid els">${Object.keys(ELEMENTS).map(k => `<button data-el="${k}">${icon(k)}<span>${k}</span></button>`).join('')}</div>
@@ -157,7 +162,7 @@ const F = {
   g: (l, k, v, o) => `<div class="f${fc(k)}">${lab(l, k)}<div class="seg wide">${Object.entries(o).map(([a, [t, i]]) => `<button data-sw="${k}" data-v="${a}" class="${v === a ? 'on' : ''}" title="${t}" aria-label="${t}" aria-pressed="${v === a}">${ico(i)}</button>`).join('')}</div></div>`
 };
 // Свойства собраны в группы. Что человек открыл или закрыл, то и запоминаем.
-const openG = (() => { const d = { content: true, look: true, pos: false, anim: false, more: false, note: false, task: true, theme: true }; try { return { ...d, ...JSON.parse(localStorage.getItem('groups') || '{}') }; } catch { return d; } })();
+const openG = (() => { const d = { content: true, look: true, pos: false, anim: false, more: false, note: false, task: true, theme: true, life: true }; try { return { ...d, ...JSON.parse(localStorage.getItem('groups') || '{}') }; } catch { return d; } })();
 const group = (id, title, body, sum = '', keys = []) => `<details class="g" data-g="${id}" ${openG[id] ? 'open' : ''}><summary><span>${title}</span>${keys.some(k => marks.has(k)) ? '<i class="own" title="Здесь есть своя правка"></i>' : ''}<small>${esc(sum)}</small></summary><div class="gb">${body}</div></details>`;
 $('#right').addEventListener('toggle', ev => { const g = ev.target.dataset?.g; if (!g || openG[g] === ev.target.open) return; openG[g] = ev.target.open; try { localStorage.setItem('groups', JSON.stringify(openG)); } catch { } }, true);
 const AX = { left: ['Влево', '<path d="M2 3h14v1.6H2zM2 7h9v1.6H2zM2 11h14v1.6H2zM2 15h7v1.6H2z"/>'], center: ['По центру', '<path d="M2 3h14v1.6H2zM4.5 7h9v1.6h-9zM2 11h14v1.6H2zM5.5 15h7v1.6h-7z"/>'], right: ['Вправо', '<path d="M2 3h14v1.6H2zM7 7h9v1.6H7zM2 11h14v1.6H2zM9 15h7v1.6H9z"/>'] };
@@ -189,6 +194,8 @@ function inspector() {
       if (e.type === 'html') c += F.a('HTML-код', 'html', e.html);
       if (pic) c += `<button data-act="replace" class="wide">${icon('Картинка')}<span>${e.asset ? 'Заменить файл' : 'Выбрать файл'}</span></button>` + F.s('Как вписать', 'fit', e.fit || 'cover', { cover: 'Заполнить рамку', contain: 'Показать целиком', fill: 'Растянуть' }) + (e.type === 'image' && (e.fit || 'cover') === 'cover' ? focal(e) : '') + (e.type === 'image' ? F.t('Описание для незрячих и поиска', 'alt', e.alt) : '');
       if (!['form', 'html'].includes(e.type)) c += F.t('Ссылка', 'link', e.link, 'placeholder="https://… или #contacts" list="anchors"') + `<datalist id="anchors">${P.sections.filter(s => s.anchor).map(s => `<option value="#${esc(s.anchor)}">${esc(s.name)}</option>`).join('')}</datalist>`;
+      { const s = secOf(e.id); if (s && isHead(s) && isNav(e)) c += F.a('Подпункты меню, по одному в строке', 'sub', subOf(b, s).map(q => q.t + (q.l && q.l !== '#' ? ' | ' + q.l : '')).join('\n'), 'placeholder="Название | ссылка"'); }
+      if (e.tw) c += F.a('Сменяющиеся слова, по одному в строке', 'tw', e.tw.w.join('\n')); if (e.fold) c += F.a('Раскрывается по нажатию', 'fold', e.fold.t);
       if (e.type === 'text') c += F.s('Роль', 'tag', e.tag || '', { '': 'Автоматически', h1: 'Главный заголовок', h2: 'Заголовок', h3: 'Подзаголовок', p: 'Абзац' });
       h += group('content', 'Содержание', c, '', ['text', 'asset', 'fit', 'fx']);
     }
@@ -209,7 +216,7 @@ function inspector() {
       group('note', 'Заметка для Claude', F.a('Что здесь важно', 'S.note', b.note || ''), b.note ? 'есть' : '') +
       `<div class="grid"><button data-secup="${s.id}">Выше</button><button data-secdn="${s.id}">Ниже</button></div><div class="acts"><button data-cmd="dup">Дублировать</button><button data-act="mkpreset">В пресеты</button><button data-cmd="del">${view !== 'd' && scope[view] === 'here' ? 'Скрыть здесь' : 'Удалить'}</button></div>`;
   } else h = `<p class="tip">${icon('edit')}<span>Нажмите на любой элемент сайта, и здесь появятся его настройки.</span></p>` + group('theme', 'Стиль сайта', '<div class="themes">' + Object.entries(THEMES).map(([k, t]) => `<button data-theme="${k}" class="${['bg', 'soft', 'ink', 'accent'].every(q => P.theme[q] === t[q]) ? 'on' : ''}" style="--b:${t.bg};--i:${t.ink};--a:${t.accent};--s:${t.soft}"><i></i>${k}</button>`).join('') + '</div>' +
-    [['bg', 'Фон'], ['soft', 'Фон блоков и карточек'], ['ink', 'Текст'], ['accent', 'Акцент'], ...(P.theme.dark ? [['dark', 'Тёмный'], ['second', 'Второй акцент']] : [])].map(([k, l]) => `<label class="c"><input type="color" data-k="T.${k}" value="${color('@' + k)}">${l}</label>`).join('') + F.s('Шрифт сайта', 'P.font', P.font, fontOpts())) + taskBox();
+    [['bg', 'Фон'], ['soft', 'Фон блоков и карточек'], ['ink', 'Текст'], ['accent', 'Акцент'], ...(P.theme.dark ? [['dark', 'Тёмный'], ['second', 'Второй акцент']] : [])].map(([k, l]) => `<label class="c"><input type="color" data-k="T.${k}" value="${color('@' + k)}">${l}</label>`).join('') + F.s('Шрифт сайта', 'P.font', P.font, fontOpts())) + group('life', 'Движение', (P.skeleton ? F.s('Анимации сайта', 'P.motion', P.motion || 'off', { style: 'Как в стиле', calm: 'Спокойные', off: 'Без анимаций' }) : '') + F.k('Повторять каждый раз, когда блок снова виден', 'P.again', !P.once)) + taskBox();
   R.innerHTML = h; R.scrollTop = top;
 }
 const fontOpts = () => Object.fromEntries([...FONTS, ...Object.values(P.assets).filter(a => a.kind === 'font').map(a => a.of || a.family)].map(f => [f, f === 'system-ui' ? 'Системный' : f]));
@@ -220,6 +227,11 @@ function applyField(t) {
   if (k.startsWith('T.')) { P.theme = { ...P.theme, [k.slice(2)]: v }; draw(); return; }
   if (k.startsWith('A.')) { P.admin = { ...P.admin, [k.slice(2)]: v }; return; }
   if (k === 'P.font') { P.font = v; all().forEach(fitText); draw(); return; }
+  if (k === 'P.again') { if (v) delete P.once; else P.once = 1; return; }
+  if (k === 'P.motion') { Make.alive(P, v); draw(); return; }
+  if (k === 'fold') { for (const e of els()) e.fold = { ...e.fold, t: v }; return; }
+  if (k === 'tw') { const w = v.split('\n').map(q => q.trim()).filter(Boolean); if (w.length) for (const e of els()) { e.text = e.text.replace(e.tw.w[0], w[0]); e.tw = { ...e.tw, w }; } draw(); return; }
+  if (k === 'sub') { const L = v.split('\n').map(q => q.split('|').map(x => x.trim())).filter(q => q[0]).map(([t, l]) => ({ t, l: l || '#' })); for (const e of els()) e.sub = L; return; }
   if (k.startsWith('S.')) { const f = k.slice(2); putSec(P.sections.find(q => q.id === secSel), f, f === 'anchor' ? v.replace(/[^\wа-яё-]/gi, '') : v); draw(); return; }
   if (k === 'hv') { if (v === 'own') return; v = v ? { ...MOVE[v] } : ''; }
   for (const e of els()) {
@@ -350,7 +362,7 @@ function inked(id, c) { const a = P.assets[id]; if (!/svg/.test(a.mime)) return 
 const kitOn = u => new Promise((ok, no) => { if (!okLink(u) || document.querySelector(`link[href="${CSS.escape(u)}"]`)) return ok(); const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = u; l.onload = () => document.fonts.ready.then(ok); l.onerror = no; document.head.append(l); setTimeout(ok, 6000); });
 async function split(ref) {
   const r = captured[ref.id]; if (!r) { const again = await capture(ref.url); return again && split(again); }
-  const d = JSON.parse(r.layers), L = { t: r.layers_t && JSON.parse(r.layers_t), m: r.layers_m && JSON.parse(r.layers_m) }, every = [d, L.t, L.m].flatMap(q => q?.els || []), ids = {}, before = P.sections.length, vids = {};
+  const d = JSON.parse(r.layers), L = { t: r.layers_t && JSON.parse(r.layers_t), m: r.layers_m && JSON.parse(r.layers_m) }, every = [d, L.t, L.m].flatMap(q => q?.els || []), ids = {}, before = P.sections.length, vids = {}, opened = Object.fromEntries(['t', 'm'].filter(v => r['menu_' + v]).map(v => [v, JSON.parse(r['menu_' + v])])); for (const [a, b] of [['t', 'm'], ['m', 't']]) if (opened[b]?.panel && !opened[a]?.panel) opened[a] = opened[b];
   for (const e of every) { if (e.crop) { const c = r.crops?.[e.crop]; if (c) e.src = 'crop:' + e.crop; delete e.crop; } }
   for (const v of ['t', 'm']) for (const e of L[v]?.els || []) if (/^crop:/.test(e.src || '') && r.crops[e.src.slice(5) + '@' + v]) e.src += '@' + v;
   for (const [k, c] of Object.entries(r.crops || {})) if (every.some(e => e.src === 'crop:' + k)) { const id = addAsset({ name: 'Сцена.jpg', kind: 'image', mime: 'image/jpeg', data: c }), s = await imgSize(srcOf(id)); if (s) { [P.assets[id].w, P.assets[id].h] = s; ids['crop:' + k] = id; } else delete P.assets[id]; }
@@ -361,13 +373,15 @@ async function split(ref) {
   // Собственные шрифты сайта: те же файлы, поэтому буквы и переносы совпадают.
   const mine = new Set(); for (const f of d.faces || []) { const q = ff[f.src]; if (!q || !/^(font|application)\//.test(q.mime)) continue; const a = { kind: 'font', name: decodeURIComponent(f.src.split(/[?#]/)[0].split('/').pop()).slice(0, 60), mime: q.mime, family: f.family, weight: f.weight, italic: f.it, range: f.range, data: q.data, site: 1 }; try { await faceOn(a); if (!Object.values(P.assets).some(z => z.kind === 'font' && z.data === a.data && z.weight === a.weight)) addAsset(a); mine.add(f.family); } catch (e) { } }
   if (d.links?.length) { P.links = [...new Set([...(P.links || []), ...d.links])]; await Promise.all(d.links.map(u => kitOn(u).catch(() => { }))); for (const f of new Set(every.map(e => e.font).filter(Boolean))) if (fontHere(f)) mine.add(f); }
+  // Имя движения на сайте может совпасть с нашим эффектом: своё не подменяем.
+  for (const n of Object.keys(d.keys || {})) if (ANIMS[n]) { d.keys['site-' + n] = d.keys[n]; delete d.keys[n]; for (const e of d.els) { if (e.an === n && e.ae !== undefined) e.an = 'site-' + n; if (e.lp?.an === n) e.lp.an = 'site-' + n; } }
   for (const [n, body] of Object.entries(d.keys || {})) { const b = parseKeyframes(`@keyframes x{${body}}`).x; if (b && !P.anims.some(a => a.name === n)) P.anims.push({ name: n, body: b, site: 1 }); }
   for (const [u, f] of Object.entries(files)) { const id = addAsset({ name: decodeURIComponent(u.split(/[?#]/)[0].split('/').pop() || 'image').slice(0, 60), kind: 'image', mime: f.mime, data: f.data }); const s = await imgSize(srcOf(id)); if (s) { [P.assets[id].w, P.assets[id].h] = s; ids[u] = id; } else delete P.assets[id]; }
   // Свободные шрифты сайта кладём в проект, тогда строки ложатся так же.
   const have = new Set(Object.values(P.assets).filter(a => a.kind === 'font').map(a => [a.family, a.weight, a.italic || 0].join('|'))), want = new Map(every.filter(e => e.font && !FONTS_SYS.test(e.font) && !mine.has(e.font)).map(e => [[e.font, e.weight, e.it || 0].join('|'), e]));
   await Promise.all([...want].slice(0, 14).filter(q => !have.has(q[0])).map(async ([, e]) => { const f = await XD.font(e.font, e.weight, e.it); if (f && !Object.values(P.assets).some(a => a.kind === 'font' && a.name === f.name)) addAsset({ ...f }); }));
   const svgs = {}, make = (e0, y) => {
-    const { src, svg, rows, k, video, slideSrc, tint, crop, pos, tile, ...e } = e0; if (pos) [e.fx, e.fy] = pos; if (e.an && !ANIMS[e.an] && !P.anims.some(a => a.name === e.an)) delete e.an; for (const f in e) if (e[f] == null) delete e[f]; if (e.type === 'text') refit(e, rows);
+    const { src, svg, rows, k, video, slideSrc, tint, crop, pos, tile, ...e } = e0; if (pos) [e.fx, e.fy] = pos; if (e.an && !ANIMS[e.an] && !P.anims.some(a => a.name === e.an)) delete e.an; if (e.lp && !P.anims.some(a => a.name === e.lp.an)) delete e.lp; for (const f in e) if (e[f] == null) delete e[f]; if (e.type === 'text') refit(e, rows);
     if (svg) e.asset = svgs[svg] ||= addAsset({ name: 'icon.svg', kind: 'image', mime: MIME.svg, data: btoa(unescape(encodeURIComponent(svg))), w: e.w, h: e.h }); else if (src) e.asset = ids[src]; if (tint && e.asset) e.asset = inked(e.asset, tint); if (tile && e.asset) e.asset = tiled(e.asset, tile); if (video && vids[video]) { e.type = 'video'; e.asset = vids[video]; } if (slideSrc) { e.slides = slideSrc.map(u => ids[u]).filter(Boolean); if (!e.slides.length) { delete e.slides; delete e.slider; } }
     if (e.link?.[0] === '#') { const i = d.anchors?.[e.link] ?? -1; e.link = i >= 0 ? '#' + mark(i) : ''; }
     return TYPES[e.type] && (e.type !== 'image' || e.asset) ? { ...e, y: r1(e.y - y) } : null;
@@ -386,17 +400,43 @@ async function split(ref) {
       let [i, el] = byKey.get(e.k) || []; if (el && !S[i]) continue; i ??= inSec(S, e); const q = make(e, S[i]?.y || 0); if (!q) continue;
       if (!el) { el = q; for (const u of ['d', 't', 'm']) if (u !== v && !(v === 'm' && u === 't')) own(el, u).hide = true; if (v === 'm') own(el, 't').hide = true; const up = X.els.slice(n + 1).filter(z => byKey.get(z.k)?.[0] === i && over(z, e)).map(z => defs[i].els.indexOf(byKey.get(z.k)[1])); defs[i].els.splice(Math.min((at[i] ?? -1) + 1, ...up), 0, el); if (v === 't') byKey.set(e.k, [i, el]); }
       const w = own(el, v); delete w.hide; for (const f of GEO) w[f] = q[f]; if (q.size) w.size = q.size;
-      for (const f of ['weight', 'lh', 'ls', 'color', 'bg', 'radius', 'bw', 'bc', 'shadow', 'op', 'align', 'text']) if (String(q[f] ?? DEF[f] ?? '') !== String(el[f] ?? DEF[f] ?? '')) w[f] = q[f] ?? DEF[f] ?? (['radius', 'bw', 'ls'].includes(f) ? 0 : '');
+      for (const f of ['weight', 'lh', 'ls', 'color', 'bg', 'radius', 'bw', 'bc', 'shadow', 'op', 'align', 'text', 'clip', 'fit', 'fx', 'fy']) if (String(q[f] ?? DEF[f] ?? '') !== String(el[f] ?? DEF[f] ?? '')) w[f] = q[f] ?? DEF[f] ?? (['radius', 'bw', 'ls'].includes(f) ? 0 : '');
       if (/^crop:/.test(e.src || '') && q.asset && q.asset !== el.asset) w.asset = q.asset;
       put.add(el); at[i] = Math.max(at[i] ?? -1, defs[i].els.indexOf(el));
     }
     for (const s of defs) for (const e of s.els) if (!put.has(e)) Object.assign(own(e, v), { x: 0, y: 0, w: Math.min(e.w, PAGE[v]), h: e.h, hide: true }, e.size ? { size: e.size } : {});
-    const i = X.menu ? inSec(S, X.menu) : -1; if (i >= 0 && defs[i].els.some(e => e.type === 'text' && e.link && e.o?.[v]?.hide)) defs[i].o[v].menu = { ...X.menu, y: r1(X.menu.y - S[i].y) };
+    const i = X.menu ? inSec(S, X.menu) : -1; if (i >= 0 && (opened[v] || defs[i].els.some(e => e.type === 'text' && e.link && e.o?.[v]?.hide))) defs[i].o[v].menu = { ...X.menu, ...opened[v], y: r1(X.menu.y - S[i].y) };
   }
   let n = 0; const tall = Math.max(0, ...(defs.find(s => s.els.length)?.els || []).filter(e => e.type === 'text').map(e => e.size));
   if (![...P.sections.flatMap(s => s.els), ...defs.flatMap(s => s.els)].some(e => e.tag === 'h1')) { const h = defs.find(s => s.els.length)?.els.find(e => e.type === 'text' && e.size === tall); if (h) h.tag = 'h1'; }
   defs.forEach((s, i) => { n += s.els.length; if (names[i]) s.anchor = names[i]; if (s.els.length || s.h > 60) addSection(s, s.name || 'Блок ' + (P.sections.length + 1)).from = ref.url; });
-  commit(); render(); toast(`Готово: блоков ${P.sections.length - before}, элементов ${n}`); const s = P.sections[before]; if (s) focusSec(s);
+  if (aside) return P; commit(); render(); toast(`Готово: блоков ${P.sections.length - before}, элементов ${n}`); const s = P.sections[before]; if (s) focusSec(s);
+}
+
+// Чужой или свой сайт по ссылке становится макетом для сборки, но только по кнопке.
+function guess(p) {
+  const T = looks(p.sections).filter(e => e.type === 'text'), H = T.filter(e => e.size >= 26), part = (L, f) => L.length ? L.filter(f).length / L.length : 0, box = p.sections.flatMap(s => s.els).filter(e => ['box', 'button', 'image'].includes(e.type) && e.w > 60 && e.h > 30);
+  if (part(H, e => /(serif|playfair|merriweather|garamond|georgia|times|lora|baskerville|libre|cormorant|crimson)/i.test(e.font || '') && !/sans/i.test(e.font || '')) > .4) return 'Traditional'; if (part(H, e => e.up || e.text === e.text.toUpperCase() && /[a-zа-я]/i.test(e.text)) > .5) return 'Spirited'; if (part(box, e => num(e.radius) > 22) > .3) return 'Contemporary'; return 'Simple';
+}
+// Цвета сайта раскладываем по ролям: тогда блок перекрасится под другой макет.
+function tones(p) {
+  const n = {}, put = (k, c, w) => { c = String(c || '').toLowerCase(); if (XD.HEX.test(c)) ((n[k] ||= {})[c] = (n[k][c] || 0) + w); }, best = (k, f = () => 1) => Object.entries(n[k] || {}).filter(q => f(q[0])).sort((a, b) => b[1] - a[1])[0]?.[0];
+  for (const s of p.sections) { put('bg', s.bg, PAGE.d * s.h); for (const e of s.els) { if (!shown(e, 'd')) continue; if (e.type === 'text') { put('ink', e.color, e.text.length); put('hue', e.color, 400 * e.text.length); } else if (e.bg) { put(e.w > PAGE.d * .8 ? 'bg' : 'soft', e.bg, e.w * e.h); put('hue', e.bg, e.w * e.h); } } }
+  const bg = best('bg', c => XD.lum(c) > .7) || best('bg') || '#ffffff', hue = c => XD.sat(c) > .3 && XD.lum(c) < .85, accent = best('hue', hue) || best('ink') || '#0c6b52';
+  p.theme = { bg, ink: best('ink', c => ratioOf(c, bg) > 4) || '#17171a', soft: best('soft', c => XD.lum(c) > .6 && c !== bg) || '#f3f2ee', accent, dark: best('bg', c => XD.lum(c) < .15) || best('soft', c => XD.lum(c) < .1) || '#17171a', second: best('hue', c => hue(c) && XD.dist(c, accent) > 80) || accent };
+  const F = {}; for (const e of p.sections.flatMap(s => s.els)) if (e.type === 'text' && e.font) F[e.font] = (F[e.font] || 0) + e.text.length; p.font = Object.entries(F).sort((a, b) => b[1] - a[1])[0]?.[0] || p.font;
+}
+async function small(b64) { const i = new Image(); i.src = 'data:image/jpeg;base64,' + b64; await i.decode(); const c = document.createElement('canvas'), k = 460 / i.width; c.width = 460; c.height = Math.min(4000, Math.round(i.height * k)); c.getContext('2d').drawImage(i, 0, 0, 460, i.height * k); return c.toDataURL('image/jpeg', .72).split(',')[1]; }
+async function accept(ref) {
+  if (busy || aside) return; if (!captured[ref.id] && !(ref = await capture(ref.url))) return;
+  const work = async fd => {
+    const was = P, d = $('#dlg'), keep = [sel, secSel]; let p, r = captured[ref.id]; const stop = e => e.preventDefault();
+    setTimeout(() => { if (aside && !d.open) { d.onclose = null; d.innerHTML = '<h2>Добавляю в макеты</h2><p>Разбираю сайт на блоки. Это займёт до минуты, открытый проект не изменится.</p>'; d.addEventListener('cancel', stop); d.showModal(); } }, 60);
+    try { P = newProject(); aside = true; p = await split(ref); if (!p?.sections?.length) throw new Error('на странице не нашлось блоков'); } catch (e) { p = null; toast('Не получилось: ' + (e.message || e), 7000); } finally { P = was; aside = false; [sel, secSel] = keep; d.removeEventListener('cancel', stop); if (d.open) d.close(); loadFonts(); }
+    if (!p) return; const style = fd.get('style') === 'auto' ? guess(p) : fd.get('style'); p.name = String(fd.get('name') || '').trim() || ref.name; p.style = style; p.refs = []; tones(p); Mine.roles(p);
+    const id = 'web-' + hash(ref.url), c = { ...Make.card(p, id, style, await small(r.shot)), url: ref.url }; await call('library', { op: 'put', id, site: JSON.stringify(p), card: JSON.stringify(c) }); Make.forget(id); await Make.refresh(); ref.lib = id; commit(); panel(); toast(`Макет принят: ${style}, блоков ${c.blocks.length}. Он уже участвует в сборке.`, 6000);
+  };
+  ask('Принять сайт в макеты?', `<p>Блоки этого сайта начнут участвовать в сборке. Убрать макет можно в библиотеке.</p><label class="f"><span>Название</span><input name="name" value="${esc(ref.name)}"></label><label class="f"><span>Стиль</span><select name="style"><option value="auto">Определить самой программе</option>${['Simple', 'Traditional', 'Spirited', 'Contemporary', 'Playful'].map(s => `<option>${s}</option>`).join('')}</select></label>`, 'Принять', work);
 }
 
 // ——— Действия ———
@@ -442,7 +482,7 @@ const ACT = {
   undiff: () => { for (const e of sel.length ? els() : P.sections.filter(s => s.id === secSel)) for (const k of diffs(e, view)) delete own(e, view)[k]; commit(); render(); },
   relayout: () => { const s = P.sections.find(q => q.id === secSel); s.els.forEach(e => { dropGeo(e, view); if (e.o?.[view]) delete e.o[view].hide; }); const o = own(s, view); delete o.h; delete o.baked; commit(); render(); },
   capture: () => capture($('#refurl').value), refshot: () => pick('image/*', true, async fs => { for (const f of fs) P.refs.unshift({ id: uid(), name: f.name, url: '', note: '', asset: addAsset({ name: f.name, kind: 'ref', mime: MIME[f.name.split('.').pop().toLowerCase()] || 'image/png', data: await toB64(f) }) }); commit(); render(); }),
-  split: r => split(r), trace: r => { trace = trace?.asset === r.asset ? null : { asset: r.asset, op: .4 }; render(); }, delref: r => { P.refs = P.refs.filter(q => q !== r); if (trace?.asset === r.asset) trace = null; commit(); render(); }
+  split: r => split(r), accept: r => accept(r), trace: r => { trace = trace?.asset === r.asset ? null : { asset: r.asset, op: .4 }; render(); }, delref: r => { P.refs = P.refs.filter(q => q !== r); if (trace?.asset === r.asset) trace = null; commit(); render(); }
 };
 document.addEventListener('click', ev => {
   const b = ev.target.closest('button,[data-lsec],[data-lel],.as'); if (!b) return; const d = b.dataset;
