@@ -116,8 +116,14 @@ function bar() {
   document.querySelectorAll('[data-snap]').forEach(b => b.classList.toggle('on', !!b.dataset.snap === snapOn));
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
 }
-function fit() { zoom = clamp((viewEl.clientWidth - 48) / PAGE[view], .2, 1); size(); overlay(); }
-function setZoom(z) { zoom = clamp(z, .15, 2); size(); overlay(); }
+// При смене масштаба под курсором или в середине экрана остаётся то же место сайта.
+function rescale(z, turn, at) {
+  const v = viewEl.getBoundingClientRect(), y = at ? at.clientY - v.top : v.height / 2, x = at ? at.clientX - v.left : v.width / 2, q = page.getBoundingClientRect(), py = (v.top + y - q.top) / zoom, px = (v.left + x - q.left) / zoom, top = viewEl.scrollTop < 2;
+  turn?.(); zoom = z(); size(); overlay(); if (top && !at) { viewEl.scrollLeft = 0; return; }
+  const w = viewEl.getBoundingClientRect(), n = page.getBoundingClientRect(), k = at ? y : w.height / 2, j = at ? x : w.width / 2; viewEl.scrollTop += n.top + py * zoom - w.top - k; viewEl.scrollLeft += n.left + px * zoom - w.left - j;
+}
+function fit(turn) { rescale(() => clamp((viewEl.clientWidth - 48) / PAGE[view], .2, 1), typeof turn === 'function' ? turn : null); viewEl.scrollLeft = 0; }
+function setZoom(z, at) { rescale(() => clamp(z, .15, 2), null, at); }
 
 // ——— Левая панель ———
 // Миниатюра блока рисуется теми же стилями, что и сам сайт, и сразу показывает текущую тему.
@@ -457,8 +463,8 @@ function z(front) { for (const s of P.sections) { const a = s.els.filter(e => se
 const fileName = () => P.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'site';
 async function saveText(name, text) { if (native) { const p = await call('saveText', { name, text }); if (p) toast('Сохранено'); } else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click(); } }
 const CMD = {
-  undo: () => travel(undoS, redoS), redo: () => travel(redoS, undoS), zoomIn: () => setZoom(zoom * 1.2), zoomOut: () => setZoom(zoom / 1.2), zoomFit: fit,
-  preview: () => Preview.html ? Preview.close() : Preview.open(), closePreview: () => Preview.close(), side: () => { document.body.classList.toggle('noside'); fit(); },
+  undo: () => travel(undoS, redoS), redo: () => travel(redoS, undoS), zoomIn: () => setZoom(zoom * 1.2), zoomOut: () => setZoom(zoom / 1.2), zoomFit: () => fit(),
+  preview: () => Preview.html ? Preview.close() : Preview.open(), closePreview: () => Preview.close(), side: () => fit(() => document.body.classList.toggle('noside')),
   save: () => savePackage(false), saveAs: () => savePackage(true), copyPrompt: async () => { await call('clipboard', { text: ASK_CLAUDE }); toast('Запрос скопирован. Вставьте его в чат Claude вместе с ZIP.'); },
   open: async () => { const t = await call('open'); if (t) { CMD.openText(t); P.saved = hash(docText()); bar(); } }, openText: t => { try { load(JSON.parse(t)); autosave(); } catch (e) { toast('Файл не открылся: ' + e.message); } },
   new: () => ask('Начать новый проект?', '<p>Несохранённые изменения текущего проекта пропадут.</p>', 'Начать новый', () => { call('forget').catch(() => { }); load(newProject()); autosave(); }),
@@ -575,7 +581,7 @@ stage.addEventListener('dblclick', ev => {
   t.oninput = () => { put(e, 'text', t.innerText.replace(/\n$/, '')); fitText(e); if (view !== 'd') lay[secOf(e.id).id] = layout(secOf(e.id), view); overlay(); }; t.onblur = endEdit; t.onkeydown = k => { if (k.key === 'Escape') t.blur(); k.stopPropagation(); };
 });
 function endEdit() { if (!editing) return; const { t } = editing; editing = null; t.onblur = null; t.contentEditable = 'false'; commit(); render(); }
-viewEl.addEventListener('wheel', ev => { if (ev.ctrlKey || ev.metaKey) { ev.preventDefault(); setZoom(zoom * Math.exp(-ev.deltaY * .01)); } }, { passive: false });
+viewEl.addEventListener('wheel', ev => { if (ev.ctrlKey || ev.metaKey) { ev.preventDefault(); setZoom(zoom * Math.exp(-ev.deltaY * .01), ev); } }, { passive: false });
 // Перетаскивание файлов из Finder и из панели
 document.addEventListener('dragstart', ev => { const a = ev.target.closest?.('.as'); if (a) ev.dataTransfer.setData('text/x-asset', a.dataset.asset); else ev.preventDefault(); });
 document.addEventListener('dragover', ev => ev.preventDefault());
