@@ -437,7 +437,13 @@ enum Library {
         func file(_ ext: String) throws -> URL { guard ok else { throw Fail("неверное имя макета") }; return dir.appendingPathComponent(id + ext) }
         switch b["op"] as? String ?? "" {
         case "list":
-            return [dir, own].flatMap { (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }.filter { $0.pathExtension == "card" }.sorted { $0.path < $1.path }.compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+            var cards: [URL] = []
+            for place: URL in [dir, own] { cards += (try? fm.contentsOfDirectory(at: place, includingPropertiesForKeys: nil)) ?? [] }
+            cards = cards.filter { (u: URL) -> Bool in u.pathExtension == "card" }
+            cards.sort { (a: URL, b: URL) -> Bool in a.path < b.path }
+            var texts: [String] = []
+            for u in cards { if let t = try? String(contentsOf: u, encoding: .utf8) { texts.append(t) } }
+            return texts
         case "get": return try String(contentsOf: id.hasPrefix("ex-") && ok ? own.appendingPathComponent(id + ".site") : file(".site"), encoding: .utf8)
         case "put":
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -838,9 +844,11 @@ enum Library {
         if fm.fileExists(atPath: zip.path) { _ = try fm.replaceItemAt(zip, withItemAt: out) } else { try fm.moveItem(at: out, to: zip) }
     }
     nonisolated func kind(_ m: String?, _ url: String) -> String? {
-        let ext = (url.split(separator: "?").first.map(String.init) ?? url as String).lowercased().split(separator: ".").last.map(String.init) ?? ""
+        let path: String = url.components(separatedBy: "?")[0].lowercased()
+        let ext: String = path.components(separatedBy: ".").last ?? ""
         if let m, m.hasPrefix("image/") || m.hasPrefix("font/") || m.hasPrefix("video/") { return m }
-        return ["woff2": "font/woff2", "woff": "font/woff", "ttf": "font/ttf", "otf": "font/otf", "svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "avif": "image/avif"][ext]
+        let types: [String: String] = ["woff2": "font/woff2", "woff": "font/woff", "ttf": "font/ttf", "otf": "font/otf", "svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "avif": "image/avif"]
+        return types[ext]
     }
     func fetch(_ urls: [String], referer: String?) async -> [String: Any] {
         let cfg = URLSessionConfiguration.ephemeral
