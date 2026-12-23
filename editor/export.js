@@ -90,7 +90,7 @@ ${MENU_JS}  var root=document.documentElement,still=root.dataset.still,calm=matc
     return CAR[k]={n:P.length?n:0,go:function(d){if(!P.length)return;at=(at+d%n+n)%n;L.forEach(function(e){e.classList.add('sw')});setTimeout(function(){P.forEach(function(q){q.els.forEach(function(list,i){(list||[]).forEach(function(e){var c=q.c[(i+at)%n];[].forEach.call(e.children,function(x){if(!x.classList.contains('i'))return;x.innerHTML=c.h;if(c.l!=null&&x.tagName==='A')x.setAttribute('href',c.l)})})})});L.forEach(function(e){e.classList.remove('sw')});grow()},calm?0:220)}}}
   function press(e,f,name){e.setAttribute('role','button');e.tabIndex=0;if(name)e.setAttribute('aria-label',name);e.addEventListener('click',function(x){x.preventDefault();var b=e.getBoundingClientRect();f(x.clientX&&x.clientX<b.left+b.width/2?-1:1)});e.addEventListener('keydown',function(x){if(e.dataset.ctl==='pair'&&(x.key==='ArrowLeft'||x.key==='ArrowRight')){f(x.key==='ArrowLeft'?-1:1);return}if(x.key==='Enter'||x.key===' '){x.preventDefault();f()}})}
   var run={};
-  all('[data-ctl]').forEach(function(e){var c=e.dataset.ctl,k=e.dataset.to;if(c==='pause'){if(!(k in run))run[k]=true;press(e,function(){run[k]=!run[k]},'Пауза')}else if(c==='pair'){press(e,function(d){run[k]=false;car(k).go(d||1)},'Листать')}else press(e,function(){run[k]=false;car(k).go(c==='next'?1:-1)},c==='next'?'Вперёд':'Назад')});
+  all('[data-ctl]').forEach(function(e){var c=e.dataset.ctl,k=e.dataset.to;if(c==='pause'){if(!(k in run))run[k]=true;press(e,function(){run[k]=!run[k]},'${say('Пауза')}')}else if(c==='pair'){press(e,function(d){run[k]=false;car(k).go(d||1)},'${say('Листать')}')}else press(e,function(){run[k]=false;car(k).go(c==='next'?1:-1)},c==='next'?'${say('Вперёд')}':'${say('Назад')}')});
   all('[data-slider]').forEach(function(e){if(all('img.sl',e).length&&!(e.dataset.slider in run))run[e.dataset.slider]=true});
   if(!still&&!calm)Object.keys(run).forEach(function(k){setInterval(function(){if(run[k]&&!document.hidden)car(k).go(1)},5000)});
   // Вкладки: выбранная получает вид активной, карточки под ней листаются.
@@ -160,6 +160,8 @@ const fontFaces = src => usedFonts().map(id => faceCss(P.assets[id], src(id))).j
 const okLink = u => /^https:\/\/[\w.-]+\/[^\s"'<>]*$/.test(u || '');
 const fontLinks = () => { const f = new Set([P.font, ...looks(P.sections).map(e => e.font)].map(fontKey)), L = FontBook.kits.filter(k => Object.entries(k.names || {}).some(([a]) => f.has(a))).map(k => k.url); return [...new Set([...(P.links || []), ...L])].filter(okLink).map(u => `<link rel="stylesheet" href="${esc(u)}">\n`).join(''); };
 // Язык страницы: каких букв в текстах больше.
+// Названия кнопок для незрячих на языке сайта.
+const SAY = { 'Пауза': 'Pause', 'Листать': 'Previous or next', 'Вперёд': 'Next', 'Назад': 'Previous', 'Меню': 'Menu', 'Закрыть меню': 'Close menu', 'подпункты': 'submenu' }, say = t => lang() === 'en' ? SAY[t] : t;
 const lang = () => { const t = all().map(e => e.text || '').join(''), n = re => (t.match(re) || []).length; return n(/[a-z]/gi) > n(/[а-яё]/gi) ? 'en' : 'ru'; };
 const shell = (head, body) => `<!DOCTYPE html>\n<html${P.once ? ' data-once' : ''} lang="${lang()}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${esc(P.name)}</title>\n${head}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 const dataSrc = id => { const a = P.assets[id]; return a ? `data:${a.mime};base64,${a.data}` : ''; };
