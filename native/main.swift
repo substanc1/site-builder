@@ -140,6 +140,7 @@ func httpURL(_ v: String?) -> URL? {
         c.mediaTypesRequiringUserActionForPlayback = .all
         c.userContentController.addUserScript(WKUserScript(source: try script("record"), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: c)
+        web.appearance = NSAppearance(named: .aqua) // сайт всегда снимаем в светлом виде, какой бы ни была тема программы
         // Иначе страница считает себя скрытой: переходы стоят, а таймеры срабатывают раз в секунду.
         if web.responds(to: Selector(("_setWindowOcclusionDetectionEnabled:"))) { web.setValue(false, forKey: "windowOcclusionDetectionEnabled") }
         web.navigationDelegate = self
@@ -583,6 +584,7 @@ enum Library {
         // Снимок неподвижен: счётчики, слайды и закреплённая шапка стоят на своих местах.
         c.userContentController.addUserScript(WKUserScript(source: "document.documentElement.dataset.still='1'", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: 900), configuration: c)
+        web.appearance = NSAppearance(named: .aqua) // сайт всегда снимаем в светлом виде, какой бы ни была тема программы
         web.navigationDelegate = self
         let window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: width, height: 900), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -657,7 +659,18 @@ enum Library {
         #endif
     }()
 
+    /// Светлая, тёмная или как в macOS. Пока человек не выбрал сам, программа светлая.
+    func theme(_ to: String? = nil) {
+        let d = UserDefaults.standard
+        if let t = to, ["light", "dark", "auto"].contains(t) { d.set(t, forKey: "theme") }
+        switch d.string(forKey: "theme") ?? "light" {
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        case "auto": NSApp.appearance = nil
+        default: NSApp.appearance = NSAppearance(named: .aqua)
+        }
+    }
     func applicationDidFinishLaunching(_ n: Notification) {
+        theme()
         buildMenu()
         let c = WKWebViewConfiguration()
         c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "native")
@@ -809,6 +822,7 @@ enum Library {
             return try await Capture().run(u, show: b["show"] as? Bool ?? false)
         case "xd": return try await XD.load(b["url"] as? String ?? "")
         case "font": return try await Fonts.load(b["family"] as? String ?? "", b["weight"] as? Int ?? 400, b["italic"] as? Bool ?? false)
+        case "theme": theme(b["v"] as? String)
         case "library": return try Library.run(b)
         case "folder": return try await folder.run(b)
         case "fetch": return await fetch(b["urls"] as? [String] ?? [], referer: b["referer"] as? String)
@@ -960,6 +974,7 @@ enum Library {
         add(e, "Дублировать", "d", "dup"); add(e, "Сгруппировать", "g", "group"); add(e, "Разгруппировать", "g", "ungroup", [.command, .shift])
         let v = menu("Вид")
         add(v, "Просмотр сайта", "p", "preview"); add(v, "Крупнее", "=", "zoomIn"); add(v, "Мельче", "-", "zoomOut"); add(v, "Вписать", "0", "zoomFit")
+        v.addItem(.separator()); add(v, "Светлое оформление", "", "light"); add(v, "Тёмное оформление", "", "dark"); add(v, "Оформление как в macOS", "", "auto")
         v.addItem(.separator()); add(v, "Сочетания клавиш", "/", "keys")
         let w = menu("Окно")
         w.addItem(withTitle: "Свернуть", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

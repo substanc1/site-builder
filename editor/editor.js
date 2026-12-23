@@ -470,6 +470,7 @@ const fileName = () => P.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'site';
 async function saveText(name, text) { if (native) { const p = await call('saveText', { name, text }); if (p) toast('Сохранено'); } else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click(); } }
 const CMD = {
   undo: () => travel(undoS, redoS), redo: () => travel(redoS, undoS), zoomIn: () => setZoom(zoom * 1.2), zoomOut: () => setZoom(zoom / 1.2), zoomFit: () => fit(),
+  theme: () => native?.postMessage({ cmd: 'theme', v: matchMedia('(prefers-color-scheme:dark)').matches ? 'light' : 'dark' }), light: () => native.postMessage({ cmd: 'theme', v: 'light' }), dark: () => native.postMessage({ cmd: 'theme', v: 'dark' }), auto: () => native.postMessage({ cmd: 'theme', v: 'auto' }),
   preview: () => Preview.html ? Preview.close() : Preview.open(), closePreview: () => Preview.close(), side: () => fit(() => document.body.classList.toggle('noside')),
   save: () => savePackage(false), saveAs: () => savePackage(true), copyPrompt: async () => { await call('clipboard', { text: ASK_CLAUDE }); toast('Запрос скопирован. Вставьте его в чат Claude вместе с ZIP.'); },
   open: async () => { const t = await call('open'); if (t) { CMD.openText(t); P.saved = hash(docText()); bar(); } }, openText: t => { try { load(JSON.parse(t)); autosave(); } catch (e) { toast('Файл не открылся: ' + e.message); } },
@@ -602,6 +603,6 @@ document.addEventListener('keydown', ev => {
   if (c) return; if (k === 'Backspace' || k === 'Delete') { ev.preventDefault(); return CMD.del(ev.shiftKey); } if (k === 'Escape') { sel = []; secSel = null; return render(); }
   const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k]; if (d && sel.length && !/BUTTON|INPUT/.test(document.activeElement.tagName)) { ev.preventDefault(); const s = ev.shiftKey ? 10 : 1; for (const e of els()) { const g = geo(e), x = g.x, y = g.y; if (d[0]) put(e, 'x', x + d[0] * s); if (d[1]) put(e, 'y', y + d[1] * s); } commit(); render(); }
 });
-$('#base').textContent = BASE_CSS; document.querySelectorAll('[data-ico]').forEach(b => b.insertAdjacentHTML('afterbegin', icon(b.dataset.ico))); render(); fit(); lastSnap = docText(); addEventListener('resize', fit);
+$('#theme').innerHTML = `<span class="to-dark">${icon('moon')}Тёмная</span><span class="to-light">${icon('sun')}Светлая</span>`; $('#base').textContent = BASE_CSS; document.querySelectorAll('[data-ico]').forEach(b => b.insertAdjacentHTML('afterbegin', icon(b.dataset.ico))); render(); fit(); lastSnap = docText(); addEventListener('resize', fit);
 // loaded разрешает записывать автосохранение: до него в P лежит пустой проект.
 if (native) call('ready').then(t => { if (t) CMD.openText(t); window.loaded = true; call('loaded'); });

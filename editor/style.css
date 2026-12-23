@@ -95,6 +95,7 @@ aside{flex:none;background:var(--pan);overflow-x:hidden}
 #tabs button{flex-direction:column;gap:3px;height:50px;padding:0;background:none;color:var(--dim);font-size:10.5px;letter-spacing:-.01em;position:relative}
 #tabs button:hover{color:var(--ink);background:var(--fill)}#tabs button:active{background:var(--hov)}
 #tabs .on,#tabs .on:hover{color:var(--ink);font-weight:600;background:var(--fill)}
+#theme{margin-top:auto}#theme span{display:none}#theme .to-dark{display:contents}@media(prefers-color-scheme:dark){#theme .to-dark{display:none}#theme .to-light{display:contents}}
 #tabs .on::before{content:"";position:absolute;left:-4px;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--ink)}
 #badge{position:absolute;top:1px;right:1px;min-width:15px;font:600 9.5px/15px system-ui,sans-serif;font-style:normal;padding:0 3px;border-radius:8px;box-shadow:0 0 0 2px var(--pan);background:var(--ink);color:var(--pan);text-align:center}
 

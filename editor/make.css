@@ -219,7 +219,7 @@
 .fromlib .cap small{display:block;color:var(--dim);font-weight:400}
 .empty button.big{height:60px;padding:0 32px;font-size:21px;width:auto;border-radius:14px}
 #mk .kit-icos{grid-auto-rows:40px}#mk .kit-ico{aspect-ratio:auto;height:40px}
-.fromlib .card{min-width:0;width:100%;overflow:hidden}.fromlib .card .mini{width:100%}.fromlib .cap{display:block;overflow:hidden;text-overflow:ellipsis}
+.fromlib .card{min-width:0;width:100%;overflow:hidden}.fromlib .card .mini{width:100%}.fromlib .cap{display:block;height:auto;padding:5px 6px 7px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fromlib .cap::after{content:none}.fromlib .cap small{overflow:hidden;text-overflow:ellipsis}
 #mk .dev{flex:none;margin:0}
 #mk .des-d em{order:-1;margin-right:6px;padding:1px 6px;border-radius:20px;background:var(--fill);font-style:normal;font-size:11px}
 #mk .mine{display:grid;gap:16px}#mk .mine-h{display:flex;align-items:flex-start;gap:20px;justify-content:space-between}#mk .mine-h code{user-select:text}#mk .mine-h .mk-row{flex:none}
