@@ -603,8 +603,8 @@ enum Library {
         guard total > 0 else { return }
         let dir = root.appendingPathComponent("reference/" + name)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        // Очень длинную страницу целиком снимаем мельче, чтобы хватило памяти.
-        let fit = min(scale, 16000 / total)
+        // Claude уменьшает картинки длиннее 2576 точек, и мелкий текст пропадает. Поэтому блоки режем, а страница целиком идёт обзором.
+        let fit = min(scale, Self.tall / total)
         guard let page = canvas(width * fit, total * fit) else { throw Fail("не хватило памяти для снимка") }
         for (i, s) in list.enumerated() where s[1] > 0 {
             guard let part = canvas(width * scale, s[1] * scale) else { throw Fail("не хватило памяти для снимка") }
@@ -618,7 +618,7 @@ enum Library {
             }
             let img = NSImage(size: NSSize(width: width, height: s[1])); img.addRepresentation(part)
             draw(img, page, NSRect(x: 0, y: (total - s[0] - s[1]) * fit, width: width * fit, height: s[1] * fit))
-            if i < names.count { try part.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(names[i])) }
+            if i < names.count { try slices(part, dir.appendingPathComponent(names[i])) }
         }
         // Открытое меню-бургер снимаем отдельно.
         if try await js("scrollTo(0,0);const b=[...document.querySelectorAll('.mb')].find(b=>getComputedStyle(b).display!=='none');if(!b)return false;scrollTo(0,b.getBoundingClientRect().top+scrollY-10);b.click();await new Promise(r=>setTimeout(r,80));return true") as? Bool == true, let c = canvas(width * scale, 900 * scale) {
@@ -626,6 +626,27 @@ enum Library {
             try c.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("menu-open.png"))
         }
         try page.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("page.png"))
+    }
+    static let tall = 2400.0
+    /// Высокий снимок делим на равные части: name.png, name-2.png, name-3.png.
+    private func slices(_ rep: NSBitmapImageRep, _ to: URL) throws {
+        guard let img = rep.cgImage else { throw Fail("снимок не получился") }
+        let n = max(1, Int((Double(img.height) / Self.tall).rounded(.up))), h = Int((Double(img.height) / Double(n)).rounded(.up))
+        for k in 0..<n {
+            guard let part = n == 1 ? img : img.cropping(to: CGRect(x: 0, y: k * h, width: img.width, height: min(h, img.height - k * h))) else { continue }
+            let u = k == 0 ? to : to.deletingPathExtension().deletingLastPathComponent().appendingPathComponent("\(to.deletingPathExtension().lastPathComponent)-\(k + 1).png")
+            try NSBitmapImageRep(cgImage: part).representation(using: .png, properties: [:])?.write(to: u)
+        }
+    }
+    /// Если архив выходит тяжелее 28 МБ, самые большие снимки становятся JPEG: у организаций предел на файл бывает 30 МБ.
+    static func lighten(_ root: URL) throws {
+        let fm = FileManager.default, size = { (u: URL) in (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
+        let all = (fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey])?.allObjects as? [URL] ?? [])
+        var total = all.reduce(0) { $0 + size($1) }
+        for u in all.filter({ $0.path.contains("/reference/") && $0.pathExtension == "png" }).sorted(by: { size($0) > size($1) }) where total > 28_000_000 {
+            guard let d = try? Data(contentsOf: u), let j = NSBitmapImageRep(data: d)?.representation(using: .jpeg, properties: [.compressionFactor: 0.9]), j.count < d.count else { continue }
+            try j.write(to: u.deletingPathExtension().appendingPathExtension("jpg")); try fm.removeItem(at: u); total -= d.count - j.count
+        }
     }
     private func canvas(_ w: Double, _ h: Double) -> NSBitmapImageRep? {
         NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(w.rounded()), pixelsHigh: max(1, Int(h.rounded())), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
@@ -821,7 +842,7 @@ enum Library {
             #if !SELFTEST
             if first { NSWorkspace.shared.activateFileViewerSelecting([u]) }
             #endif
-            return ["name": u.lastPathComponent, "first": first] as [String: Any]
+            return ["name": u.lastPathComponent, "first": first, "size": (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0] as [String: Any]
         case "capture":
             guard let u = webURL(b["url"]) else { throw Fail("неверный адрес") }
             return try await Capture().run(u, show: b["show"] as? Bool ?? false)
@@ -855,17 +876,28 @@ enum Library {
         #endif
     }
     /// Проект лежит внутри ZIP рядом с сайтом. Старые файлы .sitebuilder открываются как есть.
+    /// Картинки проекта лежат рядом, в assets/. Возвращаем их внутрь.
     func project(_ u: URL) async throws -> String {
-        guard u.pathExtension.lowercased() == "zip" else { return try String(contentsOf: u, encoding: .utf8) }
-        let out = Pipe(), t = Process()
-        t.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        t.arguments = ["-p", u.path, "*/project.sitebuilder"]
-        t.standardOutput = out
-        t.standardError = FileHandle.nullDevice
-        try t.run()
-        let d = await Task.detached { out.fileHandleForReading.readDataToEndOfFile() }.value
-        guard !d.isEmpty, let s = String(data: d, encoding: .utf8) else { throw Fail("в этом ZIP нет проекта «Сборщика сайтов»") }
-        return s
+        guard u.pathExtension.lowercased() == "zip" else { return try refill(try String(contentsOf: u, encoding: .utf8), u.deletingLastPathComponent()) }
+        let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+        try? await tool("/usr/bin/unzip", ["-q", "-o", u.path, "*/project.sitebuilder", "*/assets/*", "*/examples/*", "-d", tmp.path]) // код 11: какой-то из папок в архиве нет
+        guard let f = (fm.enumerator(at: tmp, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []).first(where: { $0.lastPathComponent == "project.sitebuilder" }) else { throw Fail("в этом ZIP нет проекта «Сборщика сайтов»") }
+        return try refill(try String(contentsOf: f, encoding: .utf8), f.deletingLastPathComponent())
+    }
+    /// Меняем прямо в тексте: если собрать JSON заново, порядок полей сменится и проект покажется изменённым.
+    private func refill(_ text: String, _ dir: URL) throws -> String {
+        guard text.contains("\"file\":\""), let p = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], let all = p["assets"] as? [String: [String: Any]] else { return text }
+        let base = dir.resolvingSymlinksInPath().path + "/"
+        var out = text
+        for a in all.values where a["data"] == nil {
+            guard let f = a["file"] as? String else { continue }
+            let u = dir.appendingPathComponent(f).resolvingSymlinksInPath()
+            guard u.path.hasPrefix(base), let d = try? Data(contentsOf: u) else { throw Fail("рядом с проектом нет файла \(f)") }
+            out = out.replacingOccurrences(of: "\"file\":\"\(f)\"", with: "\"data\":\"\(d.base64EncodedString())\"")
+        }
+        return out
     }
     func export(_ files: [[String: Any]], to zip: URL) async throws {
         let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -881,6 +913,7 @@ enum Library {
             else { throw Fail("файл повреждён: \(p)") }
         }
         try await Shots().run(root)
+        try Shots.lighten(root)
         let out = tmp.appendingPathComponent("out.zip")
         try await tool("/usr/bin/ditto", ["-c", "-k", "--norsrc", "--keepParent", root.path, out.path])
         if fm.fileExists(atPath: zip.path) { _ = try fm.replaceItemAt(zip, withItemAt: out) } else { try fm.moveItem(at: out, to: zip) }

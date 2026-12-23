@@ -94,6 +94,7 @@ aside{flex:none;background:var(--pan);overflow-x:hidden}
 .grip button:hover{background:var(--fill);color:var(--ink)}.grip button .ico{width:12px;height:12px;flex:none}
 #gripL button{left:-1px;border-left:0;border-radius:0 7px 7px 0}#gripR button{right:-1px;border-right:0;border-radius:7px 0 0 7px}
 body.shutL #gripL .ico,body:not(.shutR) #gripR .ico{transform:scaleX(-1)}
+body.hand #view,body.hand #view *{cursor:grab!important}body.grab #view,body.grab #view *{cursor:grabbing!important}
 body.sizing,body.sizing *{cursor:col-resize!important;user-select:none;-webkit-user-select:none}
 #right{width:var(--wr,268px);flex:none;box-sizing:border-box;border-left:1px solid var(--line);padding:0 4px 24px 12px;overflow-y:scroll}
 #panel{padding:14px 4px 24px 12px;overflow-y:scroll;flex:1;min-width:0}

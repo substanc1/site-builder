@@ -81,7 +81,7 @@ const MakeUI = (() => {
     finally { S.busyBuild = false; box.classList.remove('wait'); draw(); }
   }
   function edit() {
-    const go = () => { const p = S.p; S.p = null; close(); load(p); autosave(); toast('Сайт открыт. Можно двигать, менять и сохранять в ZIP.', 5000); };
+    const go = () => { const p = S.p; S.p = null; close(); call('forget').catch(() => { }); load(p); autosave(); /* новый сайт: ZIP прошлого проекта не трогаем */ toast('Сайт открыт. Можно двигать, менять и сохранять в ZIP.', 5000); };
     P.sections.length && !isSaved() ? ask('Открыть собранный сайт?', '<p>Текущий проект закроется, несохранённые изменения в нём пропадут.</p>', 'Открыть', go) : go();
   }
   async function importList(list, quiet) {

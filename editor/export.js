@@ -4,8 +4,8 @@
 const U = n => `calc(${r1(n)} * var(--u))`;
 const DEV = ['d', 't', 'm'], UMAX = { d: 1, t: 1.15, m: 1.2 }, KEY = { d: 'desktop', t: 'tablet', m: 'phone' };
 const media = (v, css) => `@media${MEDIA[v]}{\n${css}}\n`;
-const SITE_CSS = () => `html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}body{margin:0;overflow-x:clip;background:${color('@bg')}}
-.s{position:relative;width:100%}.c{position:relative;height:100%;margin:0 auto}
+const SITE_CSS = () => `html{scroll-behavior:smooth;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-text-size-adjust:100%}body{margin:0;overflow-x:clip;background:${color('@bg')}}
+.s{position:relative;width:100%;overflow-x:clip}.c{position:relative;height:100%;margin:0 auto}
 ${BASE_CSS}
 ${MENU_CSS}
 .fd{display:grid;grid-template-rows:0fr;visibility:hidden;text-align:left;white-space:pre-line;transition:grid-template-rows .35s ease,visibility 0s .35s}.fd>span{overflow:hidden;min-height:0}.fd>span::before{content:'';display:block;height:.7em}.fd.open{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .35s ease}[data-fold]{cursor:pointer}[data-fold].t-image>.i{transition:rotate .3s}[data-fold].t-image.up>.i{rotate:180deg}.sld .e{transition:translate .35s ease,height .35s ease}.sld .s{transition:height .35s ease}.cur{border-right:.06em solid;margin-left:.04em;animation:cur 1s steps(2) infinite}@keyframes cur{50%{border-color:transparent}}
@@ -135,7 +135,9 @@ const fontFaces = src => usedFonts().map(id => faceCss(P.assets[id], src(id))).j
 // Подключённые наборы шрифтов: Adobe Fonts или Google. Сами файлы в архив не попадают, стоит ссылка, как на обычном сайте.
 const okLink = u => /^https:\/\/[\w.-]+\/[^\s"'<>]*$/.test(u || '');
 const fontLinks = () => { const f = new Set([P.font, ...looks(P.sections).map(e => e.font)].map(fontKey)), L = FontBook.kits.filter(k => Object.entries(k.names || {}).some(([a]) => f.has(a))).map(k => k.url); return [...new Set([...(P.links || []), ...L])].filter(okLink).map(u => `<link rel="stylesheet" href="${esc(u)}">\n`).join(''); };
-const shell = (head, body) => `<!DOCTYPE html>\n<html${P.once ? ' data-once' : ''} lang="${/[а-яё]/i.test(all().map(e => e.text || '').join('')) || !all().some(e => e.text) ? 'ru' : 'en'}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${esc(P.name)}</title>\n${head}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+// Язык страницы: каких букв в текстах больше.
+const lang = () => { const t = all().map(e => e.text || '').join(''), n = re => (t.match(re) || []).length; return n(/[a-z]/gi) > n(/[а-яё]/gi) ? 'en' : 'ru'; };
+const shell = (head, body) => `<!DOCTYPE html>\n<html${P.once ? ' data-once' : ''} lang="${lang()}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${esc(P.name)}</title>\n${head}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 const dataSrc = id => { const a = P.assets[id]; return a ? `data:${a.mime};base64,${a.data}` : ''; };
 function buildSingle() {
   const css = [fontFaces(dataSrc), SITE_CSS(), keyframes(usedAnims(P.sections)), ...P.sections.map(secCss)].join('\n');
@@ -229,7 +231,8 @@ function buildPackage() {
     { path: 'layout.json', text: JSON.stringify({ name: P.name, widths: { desktop: PAGE.d, tablet: PAGE.t, phone: PAGE.m }, media: { desktop: MEDIA.d, tablet: MEDIA.t, phone: MEDIA.m }, theme: P.theme, font: fontCss(''), sections: plan }, null, 2) },
     { path: 'PROMPT.md', text: promptText(plan, refs) }, { path: 'TZ.md', text: specText(plan) },
     { path: 'CLAUDE.md', text: 'Задание лежит в файле PROMPT.md. Прочитай его целиком и выполни.\n' },
-    { path: 'project.sitebuilder', text: JSON.stringify(P) });
+    // Файлы уже лежат в assets/, второй раз внутрь проекта их не кладём: архив легче на треть.
+    { path: 'project.sitebuilder', text: JSON.stringify({ ...P, assets: Object.fromEntries(Object.entries(P.assets).map(([k, a]) => [k, path[k] ? { ...a, data: undefined, file: path[k] } : a])) }) });
   return files;
 }
 const bullets = a => a.map(x => '- ' + x).join('\n');
@@ -292,7 +295,8 @@ ${Object.values(slots()).some(v => /^links-photo-/.test(v)) ? '- У быстры
 ## Что в архиве
 
 - \`index.html\`, \`style.css\`, \`script.js\`: готовый рабочий сайт. Это эталон.
-- \`reference/desktop\`, \`reference/tablet\`, \`reference/phone\`: снимки эталона, страница целиком (\`page.png\`) и каждый блок отдельно.
+- \`reference/desktop\`, \`reference/tablet\`, \`reference/phone\`: снимки эталона, каждый блок отдельно, телефон вдвое крупнее. Высокий блок разрезан сверху вниз: \`02-news.png\`, продолжение \`02-news-2.png\`, \`02-news-3.png\`. Если файла \`.png\` нет, рядом лежит такой же \`.jpg\`. \`page.png\` это уменьшенная страница целиком, по ней видно только порядок блоков.
+- Числа бери из \`style.css\`, \`layout.json\` и \`TZ.md\`, а не на глаз со снимка. Снимки нужны для сверки.
 - \`TZ.md\`: описание каждого блока с размерами на трёх устройствах.
 - \`layout.json\`: те же данные для программы, со всеми стилями.
 - \`sections/\`: код каждого блока отдельно. Пути к файлам начинаются с \`../assets/\`.
@@ -305,7 +309,7 @@ ${behaviour()}## Порядок работы
 2. ${kind === 'admin' ? 'Проверь, что умеет админка. Если есть редактируемые блоки, собери тексты и картинки в них. Если точного вида так не добиться, вставляй код из `sections/`.' : kind === 'into' ? 'Перенеси блоки на компоненты и стили проекта, сохранив вид. Если компонент проекта выглядит иначе, прав эталон.' : 'Бери за основу готовый код из архива. Если нужна другая технология, перенеси его, сохранив вид.'}
 3. Подключи файлы из \`assets/\` как есть, SVG не перерисовывай.
 4. Подключи \`style.css\` и \`script.js\` один раз на страницу. Все размеры зависят от переменной \`--u\`, без неё раскладка рассыплется.
-5. Открой результат на ширине 1440, 834 и 390, сними каждый блок и сравни со снимком из \`reference/\`. Исправляй, пока не совпадёт.
+5. Открой результат на ширине 1440, 834 и 390, сними каждый блок тем же размером и сравни со снимком из \`reference/\` по одному блоку за раз. Мелкие места увеличивай. Запиши отличия, исправь, сними снова и так до совпадения. В конце приложи свои снимки трёх устройств.
 ${kind === 'repeat' ? '' : '6. Работай в черновике. Перед публикацией и изменением существующих страниц спроси пользователя.\n'}
 ## Когда работа принята
 
@@ -368,7 +372,7 @@ async function savePackage(as) {
     const r = await call('package', { name: (slug(P.name) || 'site') + '.zip', as: !!as, files: buildPackage() });
     if (!r) { P.saved = was; bar(); return toast('Сохранение отменено'); }
     P.file = r.name; autosave(); bar(); const left = checks().filter(c => c.kind !== 'Текст из заготовки').length;
-    toast(`Сохранено: ${r.name}. ` + (r.first ? 'Приложите этот файл в чат Claude и напишите: «Выполни PROMPT.md».' : 'Сайт, картинки и промт обновлены.') + (left ? ` На вкладке «Проверка» замечаний: ${left}.` : ''), r.first ? 9000 : 4000);
+    toast(`Сохранено: ${r.name}. ` + (r.first ? 'Приложите этот файл в чат Claude и напишите: «Выполни PROMPT.md».' : 'Сайт, картинки и промт обновлены.') + (left ? ` На вкладке «Проверка» замечаний: ${left}.` : '') + (r.size > 30e6 ? ` Архив ${Math.round(r.size / 1e6)} МБ: Claude в организации может не принять больше 30. Уменьшите видео или фото.` : ''), r.first || r.size > 30e6 ? 9000 : 4000);
   } catch (e) { P.saved = was; bar(); toast('Не получилось сохранить: ' + (e.message || e), 7000); }
   finally { saving = false; }
 }

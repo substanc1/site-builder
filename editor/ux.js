@@ -92,6 +92,7 @@ function checks() {
       if (e.type === 'button' && !e.link) add('Кнопка никуда не ведёт', t, e, s, v0);
       if (/^#./.test(e.link || '') && !anchors.has(e.link.slice(1))) add('Ссылка на несуществующий блок', `${t} → ${e.link}`, e, s, v0);
       if (e.type === 'form') add('Куда слать заявки?', `${s.name}: напишите в заметке для Claude`, e.note || s.note || P.admin.notes ? null : e, s, v0), e.note || s.note || P.admin.notes ? out.pop() : 0;
+      if (['text', 'button'].includes(e.type) && !e.ctl) for (const v of on) { const k = pale(e, v, maps[v].map[e.id].size ?? 18, behind(s, e, v, maps[v].map)); if (k) { add('Бледный текст', `${VIEWS[v]}. ${t}: контраст ${k.toFixed(1)}, нужно ${(maps[v].map[e.id].size ?? 18) >= 24 ? 3 : 4.5}`, e, s, v); break; } }
       if (!s.src) for (const v of on) { // блоки из макетов заходят за края намеренно
         const g = maps[v].map[e.id];
         if (!bleeds(g, v) && (g.x < -2 || g.x + g.w > PAGE[v] + 2)) add('Выходит за край экрана', `${VIEWS[v]}. ${t}`, e, s, v);
@@ -107,6 +108,14 @@ function checks() {
   if (P.sections.length && h1 !== 1) out.push({ kind: h1 ? 'Несколько главных заголовков' : 'Нет главного заголовка', text: h1 ? 'Оставьте роль «Главный заголовок» только одному' : 'Дайте одному заголовку роль «Главный заголовок»', id: (all().find(e => h1 ? e.tag === 'h1' : e.type === 'text' && e.size >= 34) || {}).id, v: 'd' });
   return out;
 }
+// Сплошной цвет под надписью. Фото, градиент и полупрозрачное не оцениваем: там решает глаз.
+function behind(s, e, v, map) {
+  if (e.type === 'button' && eff(e, v).bg) { const c = color(eff(e, v).bg); return HEX6.test(c) ? c : ''; }
+  const g = map[e.id], x = g.x + g.w / 2, y = g.y + g.h / 2, solid = q => { const c = color(q.bg); return HEX6.test(c) && num(q.op, 100) > 90 ? c : ''; };
+  for (let j = s.els.indexOf(e) - 1; j >= 0; j--) { const b = s.els[j], q = eff(b, v), r = map[b.id]; if (b.hidden || r.hide || x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h) continue; if (['image', 'video', 'html'].includes(b.type)) return ''; if (b.type === 'box' && q.bg && q.bg !== 'transparent') return solid(q); }
+  return solid(eff(s, v));
+}
+const pale = (e, v, size, bg) => { const c = color(eff(e, v).color || '@ink'); if (!HEX6.test(c) || !HEX6.test(bg)) return 0; const [a, b] = [XD.lum(c), XD.lum(bg)].sort((p, q) => q - p), k = (a + .05) / (b + .05); return k < (size >= 24 || size >= 18.6 && num(e.weight, 400) >= 700 ? 3 : 4.4) ? k : 0; };
 const HARD = ['Налезают друг на друга', 'Выходит за край экрана', 'Выходит за край блока', 'Ссылка на несуществующий блок', 'Нет картинки', 'Слишком мелкий текст'];
 function checkHtml() {
   if (!P.sections.length) return '<p class="hint">Здесь появится список того, что стоит поправить перед сохранением.</p>';
@@ -123,10 +132,11 @@ function jump(id, v) {
 }
 
 // ——— Клавиши ———
-CMD.keys = () => ask('Как быстрее работать', `<div class="keys">${[['Двойной клик', 'править текст или заменить картинку'], ['Правая кнопка', 'все действия с элементом'], ['Стрелки', 'сдвинуть на 1 px, с ⇧ на 10'], ['⌘ при перетаскивании', 'на время выключить или включить прилипание'], ['⇧ и клик', 'выделить несколько'], ['1, 2, 3', 'компьютер, планшет, телефон'], ['⌫', 'удалить, на планшете и телефоне скрыть'], ['⌘Z, ⇧⌘Z', 'отменить, вернуть'], ['⌘D', 'дублировать'], ['⌘P', 'просмотр'], ['⌘[ и ⌘]', 'свернуть левую и правую панель'], ['⌘S', 'сохранить ZIP']].map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('')}</div>`, 'Понятно', () => { });
+CMD.keys = () => ask('Как быстрее работать', `<div class="keys">${[['Двойной клик', 'править текст или заменить картинку'], ['Правая кнопка', 'все действия с элементом'], ['Стрелки', 'сдвинуть на 1 px, с ⇧ на 10'], ['⌘ при перетаскивании', 'на время выключить или включить прилипание'], ['⇧ и клик', 'выделить несколько'], ['1, 2, 3', 'компьютер, планшет, телефон'], ['⇧1 и ⇧2', 'весь сайт по ширине, крупно выделенное'], ['Пробел и мышь', 'двигать лист, как рукой'], ['⌫', 'удалить, на планшете и телефоне скрыть'], ['⌘Z, ⇧⌘Z', 'отменить, вернуть'], ['⌘D', 'дублировать'], ['⌘P', 'просмотр'], ['⌘[ и ⌘]', 'свернуть левую и правую панель'], ['⌘S', 'сохранить ZIP']].map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('')}</div>`, 'Понятно', () => { });
 CMD.resetDevice = () => { const v = view; if (v === 'd') return; ask(`Сбросить правки ${ON[v]}?`, `<p>Все места, размеры, цвета и скрытые элементы ${ON[v]} вернутся к автоматическому виду. Другие устройства не изменятся. Отменить можно через ⌘Z.</p>`, 'Сбросить', () => { for (const s of P.sections) { if (s.o) delete s.o[v]; for (const e of s.els) if (e.o) delete e.o[v]; } commit(); render(); toast(`Правки ${ON[v]} сброшены`); }); };
 document.addEventListener('keydown', ev => {
   if (typing() || $('#dlg').open || !$('#pv').hidden || ev.metaKey || ev.ctrlKey || ev.altKey || document.querySelector('.pop')) return;
+  if (ev.shiftKey && ev.code === 'Digit1') return fit(), bar(); if (ev.shiftKey && ev.code === 'Digit2') return zoomTo();
   const v = { Digit1: 'd', Digit2: 't', Digit3: 'm' }[ev.code]; if (v) setView(v); else if (ev.key === '?') CMD.keys();
 });
 
@@ -178,4 +188,16 @@ const Panes = (() => {
   addEventListener('resize', apply); apply();
   return { toggle, width, shut: k => st['s' + k], st };
 })();
+// К выделенному: элементы или блок целиком, посередине поля.
+function zoomTo() {
+  const L = sel.map(i => page.querySelector(`[data-id="${i}"]`) || document.getElementById(i)).filter(Boolean), s = P.sections.find(q => q.id === secSel), n = L.length ? L : s ? [page.querySelector(`[data-sec="${s.id}"]`)].filter(Boolean) : []; if (!n.length) return;
+  const box = () => { const R = n.map(q => q.getBoundingClientRect()); return { l: Math.min(...R.map(r => r.left)), t: Math.min(...R.map(r => r.top)), r: Math.max(...R.map(r => r.right)), b: Math.max(...R.map(r => r.bottom)) }; };
+  let b = box(); setZoom(clamp(zoom * Math.min((viewEl.clientWidth - 80) / (b.r - b.l), (viewEl.clientHeight - 80) / (b.b - b.t)), .15, 2)); b = box(); const v = viewEl.getBoundingClientRect();
+  viewEl.scrollLeft += (b.l + b.r) / 2 - v.left - viewEl.clientWidth / 2; viewEl.scrollTop += (b.t + b.b) / 2 - v.top - viewEl.clientHeight / 2; bar();
+}
+// Пробел или средняя кнопка мыши: лист двигается за курсором.
+{ let space = false; const set = v => { space = v; document.body.classList.toggle('hand', v); };
+  document.addEventListener('keydown', ev => { if (ev.code !== 'Space' || ev.metaKey || ev.ctrlKey || typing() || $('#dlg').open || !$('#pv').hidden || !$('#mk').hidden || /BUTTON|SUMMARY|INPUT/.test(document.activeElement?.tagName || '')) return; ev.preventDefault(); if (!ev.repeat) set(true); });
+  addEventListener('keyup', ev => { if (ev.code === 'Space') set(false); }); addEventListener('blur', () => set(false));
+  viewEl.addEventListener('pointerdown', ev => { if (!(space && ev.button === 0) && ev.button !== 1) return; ev.preventDefault(); ev.stopImmediatePropagation(); const x = ev.clientX, y = ev.clientY, l = viewEl.scrollLeft, t = viewEl.scrollTop, mv = e => { viewEl.scrollLeft = l - e.clientX + x; viewEl.scrollTop = t - e.clientY + y; }, up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); document.body.classList.remove('grab'); }; document.body.classList.add('grab'); addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up); }, true); }
 CMD.paneL = () => Panes.toggle('L'); CMD.paneR = () => Panes.toggle('R');

@@ -8,7 +8,14 @@ const Make = (() => {
   async function refresh() { every = (await lib({ op: 'list' })).map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(c => c?.blocks); const own_ = {}; for (const c of every) if (!c.demo) own_[c.style] = (own_[c.style] || 0) + 1; cards = every.filter(c => !gone.includes(c.id)).filter(c => !c.demo || demo === 'always' || demo !== 'never' && (own_[c.style] || 0) < 3); return cards; }
   // Шрифты примеров не лежат в программе: они берутся с Google Fonts при первом показе.
   async function hydrate(p) { await Promise.all(Object.entries(p.assets).map(async ([k, a]) => { if (!a.lazy) return; const f = await XD.font(a.sub || a.family, num(a.weight, 400), a.italic).catch(() => null); if (f?.data) { a.data = f.data; delete a.lazy; } else delete p.assets[k]; })); return p; }
-  async function site(id) { if (cache.has(id)) return cache.get(id); const p = await hydrate(JSON.parse(await lib({ op: 'get', id }))); migrate(p); XD.tie(p); if (cache.size > 7) cache.delete(cache.keys().next().value); cache.set(id, p); return p; }
+  // Надпись чуть шире экрана (замена шрифта шире настоящего): уменьшаем, чтобы осталась целиком.
+  function inpage(p) { for (const s of p.sections) for (const e of s.els) if (e.type === 'text' && !e.ctl && !e.lp && !e.rot) for (const v of DEV) { const o = v === 'd' ? e : e.o?.[v], W = PAGE[v]; if (!o?.size || !(o.w > 0) || !(o.x >= 0) || o.x > W * .35 || o.x + o.w <= W || o.w > W * 1.25) continue; const x = Math.min(o.x, SIDE[v]), k = Math.max(.75, Math.min(1, (W - x * 2) / o.w)); o.size = r1(o.size * k); o.w = r1(o.w * k); o.x = r1(Math.min(o.x, W - x - o.w)); } }
+  // Забытая в макете надпись целиком под непрозрачной кнопкой или плашкой: не видна, но попала бы в ZIP и в чтение с экрана.
+  function buried(p) {
+    const solid = q => ['box', 'button'].includes(q.type) && !q.ctl && !q.hidden && !q.rot && num(q.op, 100) === 100 && num(q.radius) < 60 && /^(@|#[0-9a-f]{6}$)/i.test(q.bg || '');
+    for (const s of p.sections) s.els.forEach((e, i) => { if (!['text', 'button'].includes(e.type) || e.ctl || e.hidden) return; for (const v of DEV) { const a = eff(e, v); if (!shown(e, v)) continue; if (s.els.slice(i + 1).some(q => { if (!solid(q) || !shown(q, v)) return false; const b = eff(q, v); return b.x <= a.x + 2 && b.y <= a.y + 2 && b.x + b.w >= a.x + a.w - 2 && b.y + b.h >= a.y + a.h - 2; })) ((e.o ||= {})[v] ||= {}).hide = true; } });
+  }
+  async function site(id) { if (cache.has(id)) return cache.get(id); const p = await hydrate(JSON.parse(await lib({ op: 'get', id }))); migrate(p); XD.tie(p); inpage(p); buried(p); if (cache.size > 7) cache.delete(cache.keys().next().value); cache.set(id, p); return p; }
 
   // ——— Карточка макета ———
   // Рисунок, а не подложка или стрелка: в контуре есть кривые.
@@ -88,6 +95,11 @@ const Make = (() => {
     // Строк не должно стать больше, а слово не должно вылезти за рамку ни на одном устройстве.
     on.forEach(([, o], i) => { const long = () => { const q = { ...e, ...o }; return had[i] === 1 ? wide(q) : wide({ ...q, text: q.text.split(/\s+/).join('\n') }); }; for (let j = 0; j < 14 && (rows(o) > had[i] || long() > o.w - .5); j++) o.size = r1(o.size * .97); });
   }
+  // Одинаковые подписи после смены шрифта остаются одинаковыми: берём размер самой тесной из них.
+  function refonts(L, from, dst, weights) {
+    const G = {}; for (const e of L) { if (!e.text) continue; const k = [e.type, e.font, e.size, num(e.weight, 400), e.it || 0].join('|'); (G[k] ||= []).push(e); refont(e, from(e), dst, weights); }
+    for (const g of Object.values(G)) for (const v of DEV) { const O = g.map(e => v === 'd' ? e : e.o?.[v]).filter(o => o?.size), lo = Math.min(...O.map(o => o.size)); if (O.length > 1) for (const o of O) if (o.size > lo && lo >= o.size * .86) { if (o.lh) o.lh = Math.round(o.lh * o.size / lo * 1000) / 1000; o.size = lo; } }
+  }
   // Другие цвета для всего собранного сайта: переменные меняются сами, остальные оттенки сдвигаем вслед за ними.
   function recolor(p, to) {
     const m = mapper(p.theme, to), paint = o => { for (const k of ['color', 'bg', 'bc', 'shadow', 'flt', 'gt']) if (o[k]) o[k] = m.css(o[k]); };
@@ -101,7 +113,7 @@ const Make = (() => {
     for (const [i, e] of s.els.entries()) if (e.type === 'text' || e.type === 'button') for (const v of DEV) {
       if (!shown(e, v)) continue; const g = eff(e, v), cx = g.x + g.w / 2, cy = g.y + g.h / 2; let bg = e.type === 'button' && g.bg ? val(g.bg) : undefined;
       for (let j = i - 1; j >= 0 && bg === undefined; j--) { const b = s.els[j], q = eff(b, v); if (!shown(b, v) || !(cx > q.x && cx < q.x + q.w && cy > q.y && cy < q.y + q.h)) continue; if (b.type === 'image') bg = null; else if (b.type === 'box' && q.bg) bg = val(q.bg); }
-      if (bg === undefined) bg = val(eff(s, v).bg); const c = val(g.color); if (!bg || !c || ratio(bg, c) >= 2.8) continue;
+      if (bg === undefined) bg = val(eff(s, v).bg); const c = val(g.color); if (!bg || !c || ratio(bg, c) >= ((g.size ?? 18) >= 24 || (g.size ?? 18) >= 18.6 && num(e.weight, 400) >= 700 ? 3 : 4.4)) continue; // порог WCAG AA
       const best = ratio(bg, '#ffffff') > ratio(bg, theme.ink) ? '#ffffff' : '@ink'; if (v === 'd') { e.color = best; } else own(e, v).color = best;
     }
     // Одноцветный значок того же тона, что и фон под ним, перекрашиваем в светлый или тёмный.
@@ -126,7 +138,7 @@ const Make = (() => {
     const paint = o => { if (m) for (const q of [o, o.hv, ...(Array.isArray(o.rt) ? o.rt : [])]) if (q) for (const k of ['color', 'bg', 'bc', 'shadow', 'flt', 'gt']) if (q[k]) q[k] = m.css(q[k]); if (o.asset) o.asset = asset(o.asset); if (o.slides) o.slides = o.slides.map(asset).filter(Boolean); };
     s.id = uid(); s.src = { id: src.id, i }; paint(s); for (const v of DEV) if (s.o?.[v]) { paint(s.o[v]); if (m && s.o[v].menu) for (const k of ['ink', 'bg']) if (s.o[v].menu[k]) s.o[v].menu[k] = m.css(s.o[v].menu[k]); if (m && s.o[v].menu?.panel) for (const k of ['ink', 'bg']) if (s.o[v].menu.panel[k]) s.o[v].menu.panel[k] = m.css(s.o[v].menu.panel[k]); if (!same && s.o[v].bg === 'transparent') s.o[v].bg = '@bg'; }
     if (!same && s.bg === 'transparent') s.bg = '@bg';
-    for (const e of s.els) { e.id = uid(); paint(e); for (const v of DEV) if (e.o?.[v]) paint(e.o[v]); if (m) refont(e, src, dst, weights); }
+    for (const e of s.els) { e.id = uid(); paint(e); for (const v of DEV) if (e.o?.[v]) paint(e.o[v]); } if (m) refonts(s.els, () => src, dst, weights);
     // Вместе с блоком переезжает и его движение.
     for (const e of s.els) { if (m && e.fold?.color) e.fold.color = m.css(e.fold.color); for (const n of [e.an, e.lp?.an, ...DEV.map(v => e.o?.[v]?.an)]) { const a = n && !(dst.anims ||= []).some(q => q.name === n) && (src.anims || []).find(q => q.name === n); if (a) dst.anims.push({ ...a }); } }
     if (m) legible(s, dst.theme, dst.assets); return s;
@@ -193,7 +205,8 @@ const Make = (() => {
   async function fontsTo(p, id) {
     const src = await site(id); await fontsOf(src); const L = p.sections.flatMap(s => s.els), was = p.head || { font: p.font }; for (const a of Object.values(src.assets)) if (a.kind === 'font' && !Object.values(p.assets).some(q => q.data === a.data)) p.assets[uid()] = a;
     const weights = {}; for (const a of Object.values(src.assets)) if (a.kind === 'font') (weights[a.of || a.family] ||= []).push(num(a.weight, 400));
-    for (const e of L) if (e.text) { const f = e.font || p.font, from = { font: p.font, head: { font: e.size > 26 || f === was.font && was.font !== p.font ? f : '' } }; e.font = f; refont(e, from, { font: src.font, head: src.head }, weights); }
+    for (const e of L) if (e.text) e.font ||= p.font;
+    for (const s of p.sections) refonts(s.els, e => ({ font: p.font, head: { font: e.size > 26 || e.font === was.font && was.font !== p.font ? e.font : '' } }), { font: src.font, head: src.head }, weights);
     p.font = src.font; p.head = { ...src.head }; p.fm = { ...src.fm, ...p.fm };
   }
   return { settle, seams, apart, alive, recolor, refresh, add, card, build, options, swap, clean, insert, fontsTo, site, cardOf, get cards() { return cards; }, get every() { return every; }, set demo(v) { demo = v; }, set hide(v) { gone = v || []; }, forget(id) { cache.delete(id); }, halt() { stop = true; } };
