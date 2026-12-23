@@ -25,7 +25,7 @@ function tuck(s, v, map) {
   const G = R.map(e => map[e.id]), l = Math.min(...G.map(g => g.x)), r = Math.max(...G.map(g => g.x + g.w)), t = Math.min(...G.map(g => g.y)), b = Math.max(...G.map(g => g.y + g.h)), mid = (t + b) / 2;
   const go = s.els.filter(e => { if (!on(e)) return false; if (R.includes(e)) return true; const g = map[e.id], x = g.x + g.w / 2; return x > l - 20 && x < r + 34 && Math.abs(cy(g) - mid) < 16 && g.h < b - t + 34 && (e.type === 'box' && g.w < W * .5 || e.type === 'image' && g.w < 60); });
   const chip = go.map(e => eff(e, v)).find(e => e.type === 'box' && e.bg && map[e.id].h > 18 && HEX6.test(color(e.bg))), z = mid < 22 ? Math.max(32, Math.round(mid * 2)) : 44, y = Math.max(0, Math.round(mid - z / 2)); for (const e of go) map[e.id].hide = true;
-  const end = Math.max(...go.map(e => map[e.id].x + map[e.id].w)), busy = x => s.els.some(e => { const g = map[e.id]; return on(e) && g.w < W * .6 && g.x < x + z + 6 && g.x + g.w > x - 6 && g.y < y + z && g.y + g.h > y; });
+  const end = Math.max(...go.map(e => map[e.id].x + map[e.id].w)), busy = x => s.els.some(e => { const g = map[e.id]; return on(e) && g.w < W * .6 && g.x < x + z + 6 && g.x + g.w > x - 6 && g.y < y + z - 4 && g.y + g.h > y + 4; });
   const x = [W - z - 14, end - z, (l + r - z) / 2, l].map(q => clamp(Math.round(q), 8, W - z - 8)).find(q => !busy(q)) ?? clamp(Math.round(end - z), 8, W - z - 8);
   return { x, y, w: z, h: z, ink: color(eff(R[0], v).color || '@ink'), auto: 1, ...(chip ? { chip: color(chip.bg), cr: num(chip.radius) } : {}) };
 }
