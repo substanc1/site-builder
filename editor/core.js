@@ -92,16 +92,22 @@ const bleeds = (g, view) => g.x <= 0 && g.x + g.w >= PAGE[view];
 
 function outerCss(e, g, u, view, web) {
   const full = web && bleeds(g, view);
-  return `left:${full ? 'calc(50% - 50vw)' : u(g.x)};top:${u(g.y)};width:${full ? '100vw' : u(g.w)};height:${e.type === 'text' ? 'auto' : u(g.h)};` +
+  return `left:${full ? 'calc(50% - 50vw)' : u(g.x)};top:${u(g.y)};width:${full ? '100vw' : u(g.w)};height:${e.type === 'text' ? 'auto' : u(g.h)};${web && e.type === 'text' && !e.rot ? `min-height:${u(g.h)};` : ''}` +
     (e.rot ? `rotate:${num(e.rot)}deg;` : '') + (num(e.op, 100) !== 100 ? `opacity:${num(e.op, 100) / 100};` : '');
 }
+// Фигурная рамка картинки: контур из макета растягивается вместе с элементом.
+function maskCss(m) {
+  if (!m || !/^[\d\s.,eE+\-MmLlHhVvCcSsQqTtAaZz]+$/.test(m.d || '')) return '';
+  const v = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${num(m.w, 1)} ${num(m.h, 1)}' preserveAspectRatio='none'><path fill-rule='evenodd' d='${m.d}'/></svg>`).replace(/'/g, '%27')}") 0 0/100% 100% no-repeat`;
+  return `-webkit-mask:${v};mask:${v};`;
+}
 function innerCss(e, g, u) {
-  let s = `border-radius:${u(num(e.radius))};`;
+  let s = `border-radius:${e.rr ? e.rr.slice(0, 4).map(r => u(num(r))).join(' ') : u(num(e.radius))};` + maskCss(e.mask);
   if (e.bg) s += `background:${color(e.bg)};`;
   if (e.bw) s += `border:${u(num(e.bw))} solid ${color(e.bc || '@ink')};`;
   if (e.shadow) s += `box-shadow:${cv(e.shadow)};`;
   if (['text', 'button', 'form'].includes(e.type))
-    s += `color:${color(e.color || '@ink')};font-family:${fontCss(e.font)};font-size:${u(g.size ?? e.size ?? 18)};font-weight:${num(e.weight, 400)};line-height:${num(e.lh, 1.4)};letter-spacing:${num(e.ls)}em;text-align:${cv(e.align || 'left')};`;
+    s += `color:${color(e.color || '@ink')};font-family:${fontCss(e.font)};font-size:${u(g.size ?? e.size ?? 18)};font-weight:${num(e.weight, 400)};line-height:${num(e.lh, 1.4)};letter-spacing:${num(e.ls)}em;text-align:${cv(e.align || 'left')};` + (e.it ? 'font-style:italic;' : '') + (e.up ? 'text-transform:uppercase;' : '') + (e.ul ? 'text-decoration:underline;' : '');
   return s;
 }
 // Содержимое элемента. src(assetId) возвращает адрес файла: blob в редакторе, путь или data: в экспорте.
@@ -126,7 +132,7 @@ function onAccent() {
 }
 // Стили содержимого, одинаковые в редакторе и на готовом сайте.
 const BURGER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
-const menuInk = (s, m) => color(s.els.find(e => e.id === m.ids[0]).color || '@ink');
+const menuInk = (s, m) => m.ink ? color(m.ink) : color(s.els.find(e => e.id === m.ids[0]).color || '@ink');
 const BASE_CSS = `.mb{position:absolute;display:grid;place-items:center;padding:0;border:0;background:none;cursor:pointer}.mb svg{width:62%;height:62%}
 .e{position:absolute;box-sizing:border-box}.e>.i{display:block;width:100%;height:100%;box-sizing:border-box;overflow:hidden;text-decoration:none}
 .e.t-text>.i{white-space:pre-wrap;overflow-wrap:break-word;overflow:visible;height:auto}

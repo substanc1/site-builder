@@ -88,11 +88,11 @@ function checks() {
       if (!on.length) { if (!over(s, 'd').hide) add('Нигде не видно', t, e, s); continue; }
       if (e.type === 'text' && autoTag(e) === 'h1') h1++;
       if (stock.has(e.text)) add('Текст из заготовки', t, e, s, v0);
-      if (['image', 'video'].includes(e.type)) { const q = on.find(v => !P.assets[eff(e, v).asset]); if (q) add('Нет картинки', `${s.name}: ${e.type === 'video' ? 'видео' : 'картинка'} ${Math.round(e.w)} × ${Math.round(e.h)}`, e, s, q); else if (e.type === 'image' && !e.alt) add('Нет описания картинки', t, e, s, v0); }
+      if (['image', 'video'].includes(e.type)) { const q = on.find(v => !P.assets[eff(e, v).asset]); if (q) add('Нет картинки', `${s.name}: ${e.type === 'video' ? 'видео' : 'картинка'} ${Math.round(e.w)} × ${Math.round(e.h)}`, e, s, q); else if (e.type === 'image' && !e.alt && !(e.w < 90 && e.h < 90 && P.assets[e.asset]?.mime === MIME.svg)) add('Нет описания картинки', t, e, s, v0); }
       if (e.type === 'button' && !e.link) add('Кнопка никуда не ведёт', t, e, s, v0);
       if (/^#./.test(e.link || '') && !anchors.has(e.link.slice(1))) add('Ссылка на несуществующий блок', `${t} → ${e.link}`, e, s, v0);
       if (e.type === 'form') add('Куда слать заявки?', `${s.name}: напишите в заметке для Claude`, e.note || s.note || P.admin.notes ? null : e, s, v0), e.note || s.note || P.admin.notes ? out.pop() : 0;
-      for (const v of on) {
+      if (!s.src) for (const v of on) { // блоки из макетов заходят за края намеренно
         const g = maps[v].map[e.id];
         if (!bleeds(g, v) && (g.x < -2 || g.x + g.w > PAGE[v] + 2)) add('Выходит за край экрана', `${VIEWS[v]}. ${t}`, e, s, v);
         else if (g.y + g.h > maps[v].h + 2 || g.y < -2) add('Выходит за край блока', `${VIEWS[v]}. ${t}`, e, s, v);
@@ -100,7 +100,7 @@ function checks() {
       }
     }
     for (const v of DEV) { // тексты и кнопки, которые налезли друг на друга
-      if (over(s, v).hide) continue; const L = s.els.filter(e => ['text', 'button', 'form'].includes(e.type) && !maps[v].map[e.id].hide), g = e => maps[v].map[e.id];
+      if (over(s, v).hide || s.src) continue; const L = s.els.filter(e => ['text', 'button', 'form'].includes(e.type) && !maps[v].map[e.id].hide), g = e => maps[v].map[e.id];
       for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = g(L[i]), b = g(L[j]), w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); if (w > 6 && h > 6) add('Налезают друг на друга', `${VIEWS[v]}. ${s.name}: ${nameOf(L[i])} и ${nameOf(L[j])}`, L[j], s, v); }
     }
   }

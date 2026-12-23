@@ -12,6 +12,7 @@
 /editor/*
 !/editor/index.html
 !/editor/style.css
+!/editor/make.css
 !/editor/*.js
 /native/*
 !/native/*.swift

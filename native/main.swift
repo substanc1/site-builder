@@ -122,6 +122,11 @@ func tool(_ path: String, _ args: [String]) async throws {
         c.websiteDataStore = .nonPersistent()
         c.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
         c.mediaTypesRequiringUserActionForPlayback = .all
+        // Окно невидимо, и браузер не рисует кадры. Без этого не появятся значки и блоки, которые сайт показывает при прокрутке.
+        c.userContentController.addUserScript(WKUserScript(source: """
+        window.requestAnimationFrame=f=>setTimeout(()=>f(performance.now()),16);window.cancelAnimationFrame=clearTimeout;
+        window.IntersectionObserver=class{constructor(f){this.f=f}observe(t){setTimeout(()=>{const r=t.getBoundingClientRect();try{this.f([{isIntersecting:true,intersectionRatio:1,target:t,boundingClientRect:r,intersectionRect:r,rootBounds:null,time:performance.now()}],this)}catch{}},30)}unobserve(){}disconnect(){}takeRecords(){return[]}};
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: c)
         web.navigationDelegate = self
         window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: size.width, height: size.height), styleMask: .borderless, backing: .buffered, defer: false)
@@ -142,29 +147,51 @@ func tool(_ path: String, _ args: [String]) async throws {
         height = min(try await pageHeight(), 14000)
         _ = try await js("scrollTo(0,0);\(settle)return 1")
         try await pause(0.6)
-        _ = try await js("\(settle)return 1")
+        _ = try await js("\(settle)await Promise.race([Promise.all([...document.images].map(i=>{i.decoding='sync';return i.decode().catch(()=>0)})),new Promise(r=>setTimeout(r,5000))]);return 1")
 
         guard let src = Bundle.main.url(forResource: "extract", withExtension: "js"), let code = try? String(contentsOf: src, encoding: .utf8) else { throw Fail("не найден extract.js") }
         let layers = try await js(code) as? String ?? "{\"sections\":[],\"els\":[]}"
         let title = web.title ?? ""
-
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(max(height, 200)), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+        // Тот же сайт на планшете и телефоне: места элементов берём настоящие, а не придумываем.
+        var other: [String: String] = [:]
+        for (v, w) in [("t", 834.0), ("m", 390.0)] {
+            try await resize(w)
+            other[v] = try? await js(code) as? String
+            #if SELFTEST
+            if let d = try? await photo(w) { try? d.write(to: URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("site-\(v).jpg")) }
+            #endif
+        }
+        try await resize(size.width)
+        let shot = try await photo(size.width)
+        var out: [String: Any] = ["title": title, "shot": shot.base64EncodedString(), "layers": layers]
+        for (v, l) in other { out["layers_" + v] = l }
+        return out
+    }
+    private func resize(_ w: Double) async throws {
+        window.setContentSize(NSSize(width: w, height: size.height)); web.frame = NSRect(x: 0, y: 0, width: w, height: size.height)
+        try await pause(0.5)
+        _ = try await js("scrollTo(0,0);\(settle)await Promise.race([Promise.all([...document.images].map(i=>{i.decoding='sync';return i.decode().catch(()=>0)})),new Promise(r=>setTimeout(r,4000))]);return 1")
+    }
+    private func photo(_ width: Double) async throws -> Data {
+        let height = min(try await pageHeight(), 14000)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width), pixelsHigh: Int(max(height, 200)), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
               let ctx = NSGraphicsContext(bitmapImageRep: rep) else { throw Fail("не хватило памяти для снимка") }
-        y = 0
+        var y = 0.0
         while y < height {
             // Закреплённые панели нужны на снимке один раз.
-            let hide = y > 0 ? "document.querySelectorAll('body *').forEach(e=>{if(/fixed|sticky/.test(getComputedStyle(e).position))e.style.setProperty('opacity','0','important')});" : ""
+            let hide = y > 0 ? "document.querySelectorAll('body *').forEach(e=>{if(/fixed|sticky/.test(getComputedStyle(e).position)&&!e.dataset.sbo){e.dataset.sbo='1';e.style.setProperty('opacity','0','important')}});" : ""
             let at = (try await js("scrollTo(0,\(y));\(hide)\(settle)return scrollY") as? NSNumber)?.doubleValue ?? y
             try await pause(0.2)
             let shot = try await web.takeSnapshot(configuration: nil)
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = ctx
-            shot.draw(in: NSRect(x: 0, y: Double(rep.pixelsHigh) - at - size.height, width: size.width, height: size.height))
+            shot.draw(in: NSRect(x: 0, y: Double(rep.pixelsHigh) - at - size.height, width: width, height: size.height))
             NSGraphicsContext.restoreGraphicsState()
             y += size.height
         }
+        _ = try await js("document.querySelectorAll('[data-sbo]').forEach(e=>{e.style.removeProperty('opacity');delete e.dataset.sbo});scrollTo(0,0);return 1")
         guard let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else { throw Fail("снимок не сохранился") }
-        return ["title": title, "shot": jpg.base64EncodedString(), "layers": layers]
+        return jpg
     }
     /// В невидимом окне анимации стоят на месте, поэтому доводим их до конца сами.
     private let settle = "document.getAnimations().forEach(a=>{try{a.finish()}catch{a.cancel()}});"
@@ -182,6 +209,127 @@ func tool(_ path: String, _ args: [String]) async throws {
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { finish(e) }
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
         ["http", "https", "about", "data", "blob"].contains(a.request.url?.scheme?.lowercased() ?? "") ? .allow : .cancel
+    }
+}
+
+/// Забирает макет по открытой ссылке Adobe XD: экраны, слои и картинки.
+enum XD {
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 60
+        c.httpMaximumConnectionsPerHost = 8
+        return URLSession(configuration: c)
+    }()
+    private static func get(_ u: URL) async throws -> Data {
+        for i in 0..<3 {
+            if i > 0 { try await Task.sleep(nanoseconds: 700_000_000) }
+            if let (d, r) = try? await session.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200 { return d }
+        }
+        throw Fail("Adobe не отдал файл макета")
+    }
+    static func load(_ link: String) async throws -> [String: Any] {
+        guard let r = link.range(of: "xd\\.adobe\\.com/view/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}-[0-9a-f]{4}", options: .regularExpression),
+              let page = URL(string: "https://" + link[r] + "/") else { throw Fail("это не ссылка на макет Adobe XD") }
+        let html = String(decoding: try await get(page), as: UTF8.self)
+        guard let at = html.range(of: "prototypeData"), let from = html[at.upperBound...].firstIndex(of: "{"), let raw = object(html[from...]),
+              let p = try? JSONSerialization.jsonObject(with: raw) as? [String: Any], let m = p["manifest"] as? [String: Any], let id = m["id"] as? String,
+              let q = (p["linkTemplate"] as? [String: Any])?["data"] as? [String: String], let boards = m["artboards"] as? [[String: Any]] else { throw Fail("макет закрыт паролем или удалён") }
+        func part(_ component: Any?) async throws -> Data {
+            guard let component = component as? String, var c = URLComponents(string: "https://cdn-sharing.adobecc.com/content/storage/id/\(id);revision=0") else { throw Fail("в макете не хватает файла") }
+            c.queryItems = [URLQueryItem(name: "component_id", value: component)] + q.map { URLQueryItem(name: $0.key, value: $0.value) }
+            guard let u = c.url else { throw Fail("в макете не хватает файла") }
+            return try await get(u)
+        }
+        // Из всех экранов берём по одному на устройство.
+        func width(_ b: [String: Any]) -> Double { (b["bounds"] as? [String: Any])?["width"] as? Double ?? 0 }
+        func pick(_ r: ClosedRange<Double>, _ want: Double) -> [String: Any]? { boards.filter { r.contains(width($0)) }.min { abs(width($0) - want) < abs(width($1) - want) } }
+        guard let d = pick(1200...2600, 1366) ?? boards.max(by: { width($0) < width($1) }) else { throw Fail("в макете нет экранов") }
+        var out: [[String: Any]] = [], thumb = ""
+        for (v, b) in [("d", d), ("t", pick(700...1100, 1024)), ("m", pick(300...480, 390))] as [(String, [String: Any]?)] {
+            guard let b, v == "d" || width(b) != width(d) else { continue }
+            let parts = b["components"] as? [[String: Any]] ?? []
+            let agc = try await part(parts.first { $0["rel"] as? String == "primary" }?["id"])
+            out.append(["v": v, "bounds": b["bounds"] ?? [:], "agc": String(decoding: agc, as: UTF8.self)])
+            if v == "d", let t = parts.first(where: { $0["rel"] as? String == "thumbnail" }), let data = try? await part(t["id"]), let (_, s) = shrink(data, 2000, opaque: true) { thumb = s.base64EncodedString() }
+        }
+        var res: [String: Any] = [:]
+        try await withThrowingTaskGroup(of: (String, String, Data)?.self) { g in
+            for (k, v) in m["resources"] as? [String: [String: Any]] ?? [:] {
+                g.addTask { let d = try await part(v["id"]); return shrink(d, 1800).map { (k, $0.0, $0.1) } }
+            }
+            for try await x in g { if let (k, mime, d) = x { res[k] = ["mime": mime, "data": d.base64EncodedString()] } }
+        }
+        return ["name": m["name"] as? String ?? "Макет", "boards": out, "res": res, "thumb": thumb]
+    }
+    /// Первый объект JSON в тексте страницы, до парной скобки.
+    private static func object(_ s: Substring) -> Data? {
+        var depth = 0, quoted = false, skip = false, out: [UInt8] = []
+        for c in s.utf8 {
+            out.append(c)
+            if skip { skip = false; continue }
+            if quoted { if c == 92 { skip = true } else if c == 34 { quoted = false }; continue }
+            if c == 34 { quoted = true } else if c == 123 { depth += 1 } else if c == 125 { depth -= 1; if depth == 0 { return Data(out) } }
+        }
+        return nil
+    }
+    /// Фото из макета бывают по 5000 точек, для сайта столько не нужно.
+    static func shrink(_ d: Data, _ side: Int, opaque: Bool = false) -> (String, Data)? {
+        guard let s = CGImageSourceCreateWithData(d as CFData, nil),
+              let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary) else { return nil }
+        let alpha = !opaque && ![.none, .noneSkipLast, .noneSkipFirst].contains(i.alphaInfo) && (CGImageSourceGetType(s) as String?) != "public.jpeg"
+        let rep = NSBitmapImageRep(cgImage: i)
+        guard let out = alpha ? rep.representation(using: .png, properties: [:]) : rep.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else { return nil }
+        return (alpha ? "image/png" : "image/jpeg", out)
+    }
+}
+
+/// Свободные шрифты Google. Скачиваются один раз и дальше берутся с диска.
+enum Fonts {
+    static func load(_ family: String, _ weight: Int, _ italic: Bool) async throws -> [String: Any] {
+        guard family.range(of: "^[A-Za-z0-9 ]{2,40}$", options: .regularExpression) != nil, (100...900).contains(weight) else { throw Fail("неверное имя шрифта") }
+        let dir = support.appendingPathComponent("fonts"), f = dir.appendingPathComponent("\(family)-\(weight)\(italic ? "i" : "").ttf")
+        if let d = try? Data(contentsOf: f) { return ["data": d.base64EncodedString()] }
+        // Простому клиенту Google отдаёт один файл со всеми буквами, включая русские.
+        var r = URLRequest(url: URL(string: "https://fonts.googleapis.com/css2?family=\(family.replacingOccurrences(of: " ", with: "+")):ital,wght@\(italic ? 1 : 0),\(weight)")!)
+        r.setValue("SiteBuilder", forHTTPHeaderField: "User-Agent")
+        var (css, resp) = try await URLSession.shared.data(for: r)
+        if (resp as? HTTPURLResponse)?.statusCode != 200, !italic {
+            r.url = URL(string: "https://fonts.googleapis.com/css2?family=\(family.replacingOccurrences(of: " ", with: "+")):wght@\(weight)")
+            (css, resp) = try await URLSession.shared.data(for: r)
+        }
+        guard (resp as? HTTPURLResponse)?.statusCode == 200, let t = String(data: css, encoding: .utf8), let a = t.range(of: "https://fonts\\.gstatic\\.com/[^)]+", options: .regularExpression), let u = URL(string: String(t[a])) else { throw Fail("нет такого начертания") }
+        let (d, fr) = try await URLSession.shared.data(from: u)
+        guard (fr as? HTTPURLResponse)?.statusCode == 200, d.count > 1000, d.count < 20_000_000 else { throw Fail("шрифт не скачался") }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try d.write(to: f, options: .atomic)
+        return ["data": d.base64EncodedString()]
+    }
+}
+
+/// Библиотека макетов пользователя. Лежит только на этом Mac.
+enum Library {
+    static let dir = support.appendingPathComponent("library")
+    static func run(_ b: [String: Any]) throws -> Any? {
+        let fm = FileManager.default, id = b["id"] as? String ?? "", ok = id.range(of: "^[a-z0-9-]{1,60}$", options: .regularExpression) != nil
+        func file(_ ext: String) throws -> URL { guard ok else { throw Fail("неверное имя макета") }; return dir.appendingPathComponent(id + ext) }
+        switch b["op"] as? String ?? "" {
+        case "list":
+            return (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil))?.filter { $0.pathExtension == "card" }.sorted { $0.path < $1.path }.compactMap { try? String(contentsOf: $0, encoding: .utf8) } ?? []
+        case "get": return try String(contentsOf: file(".site"), encoding: .utf8)
+        case "put":
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try (b["site"] as? String ?? "").write(to: file(".site"), atomically: true, encoding: .utf8)
+            try (b["card"] as? String ?? "").write(to: file(".card"), atomically: true, encoding: .utf8)
+        case "del":
+            #if SELFTEST
+            try fm.removeItem(at: file(".site"))
+            #else
+            try fm.trashItem(at: file(".site"), resultingItemURL: nil)
+            #endif
+            try fm.removeItem(at: file(".card"))
+        default: throw Fail("неизвестная команда библиотеки")
+        }
+        return nil
     }
 }
 
@@ -211,7 +359,7 @@ func tool(_ path: String, _ args: [String]) async throws {
         func js(_ code: String) async throws -> Any? { try await web.callAsyncJavaScript(code, arguments: [:], in: nil, contentWorld: .defaultClient) }
         // Анимации доводим до конца: на снимке должен быть готовый вид.
         let still = "document.querySelectorAll('.e').forEach(e=>e.classList.add('on'));document.getAnimations().forEach(a=>{try{a.finish()}catch{a.cancel()}});"
-        _ = try await js("await document.fonts.ready;await Promise.all([...document.images].map(i=>i.decode().catch(()=>0)));\(still)return 1")
+        _ = try await js("await document.fonts.ready;await Promise.all([...document.images].map(i=>{i.loading='eager';i.decoding='sync';return i.decode().catch(()=>0)}));\(still)return 1")
         let list = try await js("return [...document.querySelectorAll('.s')].map(s=>{const r=s.getBoundingClientRect();return [r.top+scrollY,r.height]})") as? [[Double]] ?? []
         let total = list.map { $0[0] + $0[1] }.max() ?? 0
         guard total > 0 else { return }
@@ -419,6 +567,9 @@ func tool(_ path: String, _ args: [String]) async throws {
         case "capture":
             guard let u = webURL(b["url"]) else { throw Fail("неверный адрес") }
             return try await Capture().run(u)
+        case "xd": return try await XD.load(b["url"] as? String ?? "")
+        case "font": return try await Fonts.load(b["family"] as? String ?? "", b["weight"] as? Int ?? 400, b["italic"] as? Bool ?? false)
+        case "library": return try Library.run(b)
         case "fetch": return await fetch(b["urls"] as? [String] ?? [], referer: b["referer"] as? String)
         default: throw Fail("неизвестная команда")
         }
@@ -551,7 +702,7 @@ func tool(_ path: String, _ args: [String]) async throws {
         a.addItem(withTitle: "Скрыть", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         a.addItem(withTitle: "Завершить", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let f = menu("Файл")
-        add(f, "Новый проект", "n", "new"); add(f, "Открыть…", "o", "open"); f.addItem(.separator())
+        add(f, "Новый проект", "n", "new"); add(f, "Собрать сайт по стилю…", "n", "make", [.command, .shift]); add(f, "Открыть…", "o", "open"); f.addItem(.separator())
         add(f, "Сохранить", "s", "save"); add(f, "Сохранить как…", "s", "saveAs", [.command, .shift]); f.addItem(.separator())
         add(f, "Скопировать запрос для Claude", "e", "copyPrompt")
         let e = menu("Правка")

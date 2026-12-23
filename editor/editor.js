@@ -75,7 +75,7 @@ function load(p) {
   undoS.length = redoS.length = 0; sel = []; secSel = null; trace = null; loadFonts(); lastSnap = docText(); render(); fit();
 }
 function fixOver(e, okId) { if (!e.o || typeof e.o !== 'object') { delete e.o; return; } const o = {}; for (const v of ['d', 't', 'm']) { const q = e.o[v]; if (!q || typeof q !== 'object') continue; for (const k of LOCAL) if (k in q && !Number.isFinite(q[k])) delete q[k]; if (q.asset && !okId(q.asset)) delete q.asset; o[v] = q; } e.o = o; }
-function loadFonts() { for (const a of Object.values(P.assets)) if (a.kind === 'font') { const f = new FontFace(a.family, b64bytes(a.data).buffer); f.load().then(() => { document.fonts.add(f); all().forEach(fitText); render(); }).catch(() => toast('Шрифт не читается: ' + a.name)); } }
+function loadFonts() { for (const a of Object.values(P.assets)) if (a.kind === 'font') { const f = new FontFace(a.family, b64bytes(a.data).buffer, { weight: a.weight ? String(a.weight) : 'normal', style: a.italic ? 'italic' : 'normal' }); f.load().then(() => { document.fonts.add(f); all().forEach(fitText); render(); }).catch(() => toast('Шрифт не читается: ' + a.name)); } }
 
 // ——— Отрисовка ———
 const px = n => r1(n) + 'px';
@@ -92,7 +92,7 @@ function draw() {
   const tr = $('#trace'), on = trace && view === 'd' && P.assets[trace.asset]; tr.style.display = on ? 'block' : 'none'; if (on) { tr.src = srcOf(trace.asset); tr.style.opacity = trace.op; }
   size(); overlay();
 }
-const emptyHtml = () => `<div class="empty"><h2>С чего начнём?</h2><p>Возьмите готовую структуру, добавьте блоки слева или разберите сайт на вкладке «Примеры».</p><div class="starts">${Object.keys(STARTERS).map(k => `<button data-start="${k}"><span class="mini"><span class="mini-in">${STARTERS[k].map(b => thumb(BLOCKS[b]())).join('')}</span></span><b>${k}</b><span>${STARTERS[k].length} ${STARTERS[k].length < 5 ? 'блока' : 'блоков'}</span></button>`).join('')}</div></div>`;
+const emptyHtml = () => `<div class="empty"><h2>С чего начнём?</h2><p>Возьмите готовую структуру, добавьте блоки слева или разберите сайт на вкладке «Примеры».</p>${native ? '<p><button class="primary big" data-cmd="make">Собрать сайт по стилю</button></p>' : ''}<div class="starts">${Object.keys(STARTERS).map(k => `<button data-start="${k}"><span class="mini"><span class="mini-in">${STARTERS[k].map(b => thumb(BLOCKS[b]())).join('')}</span></span><b>${k}</b><span>${STARTERS[k].length} ${STARTERS[k].length < 5 ? 'блока' : 'блоков'}</span></button>`).join('')}</div></div>`;
 function render() { draw(); panel(); inspector(); bar(); }
 function size() { stage.style.transform = `scale(${zoom})`; stage.style.setProperty('--z', zoom); const h = page.offsetHeight; $('#sizer').style.cssText = `width:${PAGE[view] * zoom}px;height:${h * zoom + 40}px`; $('#zoom').textContent = Math.round(zoom * 100) + '%'; }
 function bounds(list) { const b = list.map(absBox); if (!b.length) return null; const x = Math.min(...b.map(q => q.x)), y = Math.min(...b.map(q => q.y)); return { x, y, w: Math.max(...b.map(q => q.x + q.w)) - x, h: Math.max(...b.map(q => q.y + q.h)) - y }; }
@@ -126,7 +126,7 @@ const refCard = r => `<div class="ref" data-ref="${r.id}">${P.assets[r.asset] ? 
 function panel() {
   const p = $('#panel'), top = p.scrollTop, A = Object.entries(P.assets).filter(([, a]) => a.kind !== 'ref');
   if (tab === 'blocks') p.innerHTML = `<h3>Элементы</h3><div class="grid els">${Object.keys(ELEMENTS).map(k => `<button data-el="${k}">${icon(k)}<span>${k}</span></button>`).join('')}</div>
-    <h3>Готовые блоки</h3><div class="lib">${Object.keys(BLOCKS).map(k => `<button class="card" data-block="${k}">${thumb(BLOCKS[k]())}<span class="cap">${k}</span></button>`).join('')}<button data-act="blank">${icon('plus')}<span>Пустой блок</span></button></div>
+    ${typeof MakeUI === 'object' ? MakeUI.side() : ''}<h3>Готовые блоки</h3><div class="lib">${Object.keys(BLOCKS).map(k => `<button class="card" data-block="${k}">${thumb(BLOCKS[k]())}<span class="cap">${k}</span></button>`).join('')}<button data-act="blank">${icon('plus')}<span>Пустой блок</span></button></div>
     <h3>Мои пресеты</h3>${P.presets.map((q, i) => `<div class="cardwrap"><button class="card" data-preset="${i}">${thumb(presetSec(q))}<span class="cap">${esc(q.name)}</span></button><button class="x" data-delpreset="${i}" title="Удалить пресет">×</button></div>`).join('') || '<p class="hint">Выделите элементы или блок и нажмите «Сохранить как пресет» справа.</p>'}
     <div class="grid"><button data-act="impreset">Загрузить</button><button data-act="expreset" ${P.presets.length ? '' : 'disabled'}>Выгрузить</button></div><p class="hint">Подходят пресеты из этого приложения (.json) и готовая вёрстка (.html).</p>`;
   if (tab === 'files') p.innerHTML = `<button class="primary wide" data-act="upload">Загрузить файлы</button><p class="hint">SVG, PNG, JPG, WebP, GIF, видео, шрифты, CSS с анимациями, Lottie. Можно перетащить прямо на холст.</p>
@@ -170,7 +170,7 @@ const scopeBox = () => { const here = scope[view] === 'here'; return `<div class
 const visBox = e => `<div class="vis" role="group" aria-label="Где видно"><span class="vis-t" title="Где видно: компьютер, планшет, телефон">${icon('eye')}</span>${Object.keys(VIEWS).map(v => { const on = visibleOn(e, v); return `<button data-vis="${v}" class="${on ? 'on' : ''}${v === view ? ' cur' : ''}" title="${VIEWS[v]}: ${on ? 'видно. Нажмите, чтобы скрыть' : 'скрыто. Нажмите, чтобы показать'}" aria-label="${VIEWS[v]}" aria-pressed="${on}">${icon(v)}</button>`; }).join('')}</div>`;
 // Задание попадает в промт внутри ZIP. Всё можно оставить пустым.
 const JOBS = { repeat: 'Повторить сайт один в один', admin: 'Собрать в админке', into: 'Встроить в готовый проект' };
-const taskBox = () => group('task', 'Задание для Claude', F.s('Что сделать', 'A.kind', P.admin.kind || 'repeat', JOBS) + F.t('Где', 'A.system', P.admin.system, 'placeholder="WordPress, Tilda, React…"') + F.a('Своими словами', 'A.notes', P.admin.notes, 'placeholder="Например: форму отправлять на почту"') + '<p class="hint">Попадёт в промт внутри ZIP.</p>');
+const taskBox = () => group('task', 'Задание для Claude', F.s('Что сделать', 'A.kind', P.admin.kind || 'repeat', JOBS) + F.k('Тексты, цвета, фото и ссылки берутся из админки по ID', 'A.fill', P.admin.fill) + F.t('Где', 'A.system', P.admin.system, 'placeholder="WordPress, Tilda, React…"') + F.a('Своими словами', 'A.notes', P.admin.notes, 'placeholder="Например: форму отправлять на почту"') + '<p class="hint">Попадёт в промт внутри ZIP.</p>');
 const AL = { l: ['К левому полю', '<path d="M2 2h1.5v14H2zM5 4h9v4H5zM5 10h6v4H5z"/>'], cx: ['По центру сайта', '<path d="M8.25 1h1.5v16h-1.5zM3 4h12v4H3zM5 10h8v4H5z"/>'], r: ['К правому полю', '<path d="M14.5 2H16v14h-1.5zM4 4h9v4H4zM7 10h6v4H7z"/>'], t: ['К верху блока', '<path d="M2 2h14v1.5H2zM4 5h4v9H4zM10 5h4v6h-4z"/>'], cy: ['По центру блока', '<path d="M1 8.25h16v1.5H1zM4 3h4v12H4zM10 5h4v8h-4z"/>'], b: ['К низу блока', '<path d="M2 14.5h14V16H2zM4 4h4v9H4zM10 7h4v6h-4z"/>'] };
 const kindOf = e => e.type === 'text' && (e.tag === 'h1' || e.size >= 34) ? 'Заголовок' : TYPES[e.type];
 function inspector() {
@@ -207,7 +207,7 @@ function inspector() {
       group('note', 'Заметка для Claude', F.a('Что здесь важно', 'S.note', b.note || ''), b.note ? 'есть' : '') +
       `<div class="grid"><button data-secup="${s.id}">Выше</button><button data-secdn="${s.id}">Ниже</button></div><div class="acts"><button data-cmd="dup">Дублировать</button><button data-act="mkpreset">В пресеты</button><button data-cmd="del">${view !== 'd' && scope[view] === 'here' ? 'Скрыть здесь' : 'Удалить'}</button></div>`;
   } else h = `<p class="tip">${icon('edit')}<span>Нажмите на любой элемент сайта, и здесь появятся его настройки.</span></p>` + group('theme', 'Стиль сайта', '<div class="themes">' + Object.entries(THEMES).map(([k, t]) => `<button data-theme="${k}" class="${['bg', 'soft', 'ink', 'accent'].every(q => P.theme[q] === t[q]) ? 'on' : ''}" style="--b:${t.bg};--i:${t.ink};--a:${t.accent};--s:${t.soft}"><i></i>${k}</button>`).join('') + '</div>' +
-    [['bg', 'Фон'], ['soft', 'Фон блоков и карточек'], ['ink', 'Текст'], ['accent', 'Акцент']].map(([k, l]) => `<label class="c"><input type="color" data-k="T.${k}" value="${color('@' + k)}">${l}</label>`).join('') + F.s('Шрифт сайта', 'P.font', P.font, fontOpts())) + taskBox();
+    [['bg', 'Фон'], ['soft', 'Фон блоков и карточек'], ['ink', 'Текст'], ['accent', 'Акцент'], ...(P.theme.dark ? [['dark', 'Тёмный'], ['second', 'Второй акцент']] : [])].map(([k, l]) => `<label class="c"><input type="color" data-k="T.${k}" value="${color('@' + k)}">${l}</label>`).join('') + F.s('Шрифт сайта', 'P.font', P.font, fontOpts())) + taskBox();
   R.innerHTML = h; R.scrollTop = top;
 }
 const fontOpts = () => Object.fromEntries([...FONTS, ...Object.values(P.assets).filter(a => a.kind === 'font').map(a => a.family)].map(f => [f, f === 'system-ui' ? 'Системный' : f]));
@@ -266,7 +266,7 @@ const imgSize = url => new Promise(ok => { const i = new Image(); i.onload = () 
 const MIME = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
 async function addFile(f) {
   const ext = f.name.split('.').pop().toLowerCase();
-  if (ext === 'css') { const k = parseKeyframes(await readFile(f, 'readAsText')), n = Object.keys(k); if (!n.length) { toast('В файле нет анимаций @keyframes: ' + f.name); return; } P.anims = [...P.anims.filter(a => !k[a.name]), ...n.map(name => ({ name, body: k[name] }))]; toast('Добавлено анимаций: ' + n.length); return; }
+  if (ext === 'css') { const t = await readFile(f, 'readAsText'), k = parseKeyframes(t), n = Object.keys(k), st = parseStyles(t); if (!n.length && !st.length) { toast('В файле нет ни стилей по классам, ни анимаций: ' + f.name); return; } P.anims = [...P.anims.filter(a => !k[a.name]), ...n.map(name => ({ name, body: k[name] }))]; P.css = [...(P.css || []).filter(a => !st.some(q => q.name === a.name)), ...st]; toast(`Добавлено стилей: ${st.length}, анимаций: ${n.length}. Стили лежат в «Собрать сайт», на вкладке «Наборы стилей».`, 5000); return; }
   if (ext === 'json') {
     const t = await readFile(f, 'readAsText'); let j; try { j = JSON.parse(t); } catch { toast('Файл не читается: ' + f.name); return; }
     if (j.kind === 'sitebuilder-presets') { importPresets(j); return; }
@@ -331,21 +331,43 @@ function refit(e, rows) {
     else e.size = r1(e.size * .97);
   }
 }
+const FONTS_SYS = /^(system-ui|Georgia|Menlo|Arial|Helvetica|Helvetica Neue|Times|Times New Roman|Verdana|Courier New|Segoe UI|BlinkMacSystemFont)$/i;
 async function split(ref) {
   const r = captured[ref.id]; if (!r) { const again = await capture(ref.url); return again && split(again); }
-  const d = JSON.parse(r.layers), ids = {}, before = P.sections.length;
-  const need = [...new Set(d.els.map(e => e.src).filter(Boolean))].slice(0, 120); toast('Загружаю картинки примера', 60000);
+  const d = JSON.parse(r.layers), L = { t: r.layers_t && JSON.parse(r.layers_t), m: r.layers_m && JSON.parse(r.layers_m) }, every = [d, L.t, L.m].flatMap(q => q?.els || []), ids = {}, before = P.sections.length;
+  for (const u of new Set(every.map(e => e.src).filter(u => /^data:image\/png;base64,/.test(u || '')))) { const id = addAsset({ name: 'icon.png', kind: 'image', mime: 'image/png', data: u.split(',')[1] }), s = await imgSize(srcOf(id)); if (s) { [P.assets[id].w, P.assets[id].h] = s; ids[u] = id; } else delete P.assets[id]; }
+  const need = [...new Set(every.map(e => e.src).filter(u => u && !(u in ids)))].slice(0, 120); toast('Загружаю картинки примера', 60000);
   const files = need.length ? await call('fetch', { urls: need, referer: ref.url }) : {};
   for (const [u, f] of Object.entries(files)) { const id = addAsset({ name: decodeURIComponent(u.split(/[?#]/)[0].split('/').pop() || 'image').slice(0, 60), kind: 'image', mime: f.mime, data: f.data }); const s = await imgSize(srcOf(id)); if (s) { [P.assets[id].w, P.assets[id].h] = s; ids[u] = id; } else delete P.assets[id]; }
-  let n = 0;
-  for (const s of d.sections) {
-    const E = d.els.filter(e => { const c = e.y + Math.min(e.h, 40) / 2; return c >= s.y && c < s.y + s.h; }).map(({ src, svg, rows, ...e }) => {
-      if (e.type === 'text') refit(e, rows);
-      if (svg) e.asset = addAsset({ name: 'icon.svg', kind: 'image', mime: MIME.svg, data: btoa(unescape(encodeURIComponent(svg))), w: e.w, h: e.h }); else if (src) e.asset = ids[src];
-      return { ...e, y: e.y - s.y };
-    }).filter(e => TYPES[e.type] && (e.type !== 'image' || e.asset));
-    n += E.length; if (E.length || s.h > 60) addSection({ h: s.h, bg: s.bg, els: E }, s.name || 'Блок ' + (P.sections.length + 1)).from = ref.url;
+  // Свободные шрифты сайта кладём в проект, тогда строки ложатся так же.
+  const have = new Set(Object.values(P.assets).filter(a => a.kind === 'font').map(a => [a.family, a.weight, a.italic || 0].join('|'))), want = new Map(every.filter(e => e.font && !FONTS_SYS.test(e.font)).map(e => [[e.font, e.weight, e.it || 0].join('|'), e]));
+  await Promise.all([...want].slice(0, 14).filter(q => !have.has(q[0])).map(async ([, e]) => { const f = await XD.font(e.font, e.weight, e.it); if (f && !Object.values(P.assets).some(a => a.kind === 'font' && a.name === f.name)) addAsset({ ...f }); }));
+  const svgs = {}, make = (e0, y) => {
+    const { src, svg, rows, k, ...e } = e0; for (const f in e) if (e[f] == null) delete e[f]; if (e.type === 'text') refit(e, rows);
+    if (svg) e.asset = svgs[svg] ||= addAsset({ name: 'icon.svg', kind: 'image', mime: MIME.svg, data: btoa(unescape(encodeURIComponent(svg))), w: e.w, h: e.h }); else if (src) e.asset = ids[src];
+    if (e.link?.[0] === '#') { const i = d.anchors?.[e.link] ?? -1; e.link = i >= 0 ? '#' + mark(i) : ''; }
+    return TYPES[e.type] && (e.type !== 'image' || e.asset) ? { ...e, y: r1(e.y - y) } : null;
+  };
+  const names = {}, mark = i => names[i] ||= (() => { const l = Object.keys(d.anchors).find(q => d.anchors[q] === i).slice(1).replace(/[^\wа-яё-]/gi, ''); return P.sections.some(s => s.anchor === l) || !l ? l + uid() : l; })();
+  const defs = d.sections.map(s => ({ h: s.h, bg: s.bg, els: [], o: {}, name: s.name })), byKey = new Map(), inSec = (L, e) => { const c = e.y + Math.min(e.h, 40) / 2; let r = 0; L.forEach((s, i) => { if (s && c >= s.y) r = i; }); return r; };
+  for (const e of d.els) { const i = inSec(d.sections, e), el = make(e, d.sections[i].y); if (el) { defs[i].els.push(el); if (e.k) byKey.set(e.k, [i, el]); } }
+  // Места на планшете и телефоне снимаем с самого сайта. Чего там нет, то скрыто, а новое показано только там.
+  for (const v of ['t', 'm']) if (L[v]) {
+    let y = 0; const X = L[v], S = X.sections.map(s => s && (y = Math.max(y, s.y), { ...s, y })), put = new Set(), at = {};
+    defs.forEach((s, i) => { const next = S.slice(i + 1).find(Boolean)?.y ?? X.H; if (!S[i] || next - S[i].y < 2) s.o[v] = { hide: true, baked: true, h: 1 }; else s.o[v] = { h: next - S[i].y, baked: true, ...(S[i].bg !== s.bg ? { bg: S[i].bg } : {}) }; });
+    for (const e of X.els) {
+      let [i, el] = byKey.get(e.k) || []; if (el && !S[i]) continue; i ??= inSec(S, e); const q = make(e, S[i]?.y || 0); if (!q) continue;
+      if (!el) { el = q; for (const u of ['d', 't', 'm']) if (u !== v && !(v === 'm' && u === 't')) own(el, u).hide = true; if (v === 'm') own(el, 't').hide = true; defs[i].els.splice((at[i] ?? -1) + 1, 0, el); if (v === 't') byKey.set(e.k, [i, el]); }
+      const w = own(el, v); delete w.hide; for (const f of GEO) w[f] = q[f]; if (q.size) w.size = q.size;
+      for (const f of ['weight', 'lh', 'ls', 'color', 'bg', 'radius', 'bw', 'bc', 'shadow', 'op', 'align', 'text']) if (String(q[f] ?? DEF[f] ?? '') !== String(el[f] ?? DEF[f] ?? '')) w[f] = q[f] ?? DEF[f] ?? (['radius', 'bw', 'ls'].includes(f) ? 0 : '');
+      put.add(el); at[i] = Math.max(at[i] ?? -1, defs[i].els.indexOf(el));
+    }
+    for (const s of defs) for (const e of s.els) if (!put.has(e)) Object.assign(own(e, v), { x: 0, y: 0, w: Math.min(e.w, PAGE[v]), h: e.h, hide: true }, e.size ? { size: e.size } : {});
+    const i = X.menu ? inSec(S, X.menu) : -1; if (i >= 0 && defs[i].els.some(e => e.type === 'text' && e.link && e.o?.[v]?.hide)) defs[i].o[v].menu = { ...X.menu, y: r1(X.menu.y - S[i].y) };
   }
+  let n = 0; const tall = Math.max(0, ...(defs.find(s => s.els.length)?.els || []).filter(e => e.type === 'text').map(e => e.size));
+  if (![...P.sections.flatMap(s => s.els), ...defs.flatMap(s => s.els)].some(e => e.tag === 'h1')) { const h = defs.find(s => s.els.length)?.els.find(e => e.type === 'text' && e.size === tall); if (h) h.tag = 'h1'; }
+  defs.forEach((s, i) => { n += s.els.length; if (names[i]) s.anchor = names[i]; if (s.els.length || s.h > 60) addSection(s, s.name || 'Блок ' + (P.sections.length + 1)).from = ref.url; });
   commit(); render(); toast(`Готово: блоков ${P.sections.length - before}, элементов ${n}`); const s = P.sections[before]; if (s) focusSec(s);
 }
 
@@ -405,7 +427,7 @@ document.addEventListener('click', ev => {
   else if (d.anim) { if (!sel.length) return toast('Сначала выберите элемент на холсте'); els().forEach(e => { put(e, 'an', d.anim); if (!eff(e, view).at) put(e, 'at', 'scroll'); }); commit(); render(); play(); }
   else if (d.delanim) { P.anims = P.anims.filter(a => a.name !== d.delanim); all().forEach(e => { if (e.an === d.delanim) delete e.an; for (const v of ['t', 'm']) if (over(e, v).an === d.delanim) e.o[v].an = ''; }); commit(); render(); }
   else if (d.al) align(d.al); else if (d.sw) { if (d.sw.startsWith('S.')) putSec(P.sections.find(s => s.id === secSel), d.sw.slice(2), d.v); else els().forEach(e => put(e, d.sw, d.v)); commit(); render(); }
-  else if (d.theme) { P.theme = { ...THEMES[d.theme] }; commit(); render(); } else if (d.secup) moveSec(d.secup, -1); else if (d.secdn) moveSec(d.secdn, 1);
+  else if (d.theme) { const T = THEMES[d.theme]; P.theme = { ...T, ...(P.theme.dark ? { dark: T.ink, second: T.accent } : {}) }; commit(); render(); } else if (d.secup) moveSec(d.secup, -1); else if (d.secdn) moveSec(d.secdn, 1);
   else if (d.lock) { const e = all().find(q => q.id === d.lock); e.locked = !e.locked; commit(); render(); } else if (d.eye) { const e = all().find(q => q.id === d.eye) || P.sections.find(q => q.id === d.eye); setShown(e, view, secOf(e.id) ? isHid(e) : secHid(e)); commit(); render(); }
   else if (d.lsec) { sel = []; secSel = d.lsec; render(); } else if (d.lel) { sel = ev.shiftKey ? [...new Set([...sel, d.lel])] : [d.lel]; secSel = null; render(); }
   else if (d.act) { const r = P.refs.find(q => q.id === b.closest('[data-ref]')?.dataset.ref); ACT[d.act](r); }

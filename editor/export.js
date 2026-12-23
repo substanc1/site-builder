@@ -16,6 +16,29 @@ addEventListener('DOMContentLoaded',function(){
   document.querySelectorAll('.mb').forEach(function(b){var n=b.nextElementSibling;function set(o){n.classList.toggle('open',o);b.setAttribute('aria-expanded',o)}b.onclick=function(){set(!n.classList.contains('open'))};n.onclick=function(e){if(e.target.closest('a'))set(false)};addEventListener('keydown',function(e){if(e.key==='Escape')set(false)})});
   var io=new IntersectionObserver(function(list){list.forEach(function(x){if(x.isIntersecting){x.target.classList.add('on');io.unobserve(x.target)}})},{threshold:0.12});
   document.querySelectorAll('.e[data-seen]').forEach(function(e){io.observe(e)});
+  // Если настоящий текст длиннее, растёт его карточка и сдвигается то, что под ней. Соседняя колонка стоит на месте.
+  function grow(){document.querySelectorAll('.s').forEach(function(s){
+    var E=[].slice.call(s.querySelectorAll('.e'));s.style.height='';E.forEach(function(e){e.style.translate='';e.style.height=''});
+    var W=s.offsetWidth,H=s.offsetHeight,add=0;
+    E=E.filter(function(e){return e.offsetParent}).map(function(e){var q={e:e,x:e.offsetLeft,w:e.offsetWidth,a:e.offsetTop,h:e.offsetHeight,t:e.classList.contains('t-text'),down:0,more:0,s:0,d:0};
+      if(q.t){var i=[].filter.call(e.children,function(n){return n.offsetHeight})[0],p=parseFloat(getComputedStyle(e).minHeight)||0;if(i&&p){var l=parseFloat(getComputedStyle(i).lineHeight)||20;q.h=p;if(i.offsetHeight-p>l*0.5)q.d=i.offsetHeight-p}}
+      q.box=e.classList.contains('t-box')||e.classList.contains('t-image');return q});
+    E.filter(function(q){return q.d}).sort(function(a,b){return a.a+a.h-b.a-b.h}).forEach(function(q){
+      var d=q.d-q.s,b=q.a+q.h;if(d<=1){q.h=q.h+q.d;return}
+      function holds(o){return o!==q&&o.box&&o.a<=q.a+1&&o.a+o.h>=b-1&&o.x<=q.x+1&&o.x+o.w>=q.x+q.w-1}
+      var back=E.filter(holds),card=back.filter(function(o){return o.w<W*0.7}).sort(function(m,n){return m.w*m.h-n.w*n.h})[0];
+      var row=card?E.filter(function(o){return o.box&&Math.abs(o.a-card.a)<3&&Math.abs(o.h-card.h)<3&&o.w<W*0.7}):[],R=row.concat([q]);
+      function col(o){return R.some(function(r){return o.x<r.x+r.w-1&&r.x<o.x+o.w-1})}
+      var rest=E.filter(function(o){return o!==q&&back.indexOf(o)<0&&row.indexOf(o)<0}),line=Infinity;
+      rest.map(function(o){return o.a}).filter(function(y){return y>=b-2}).sort(function(m,n){return m-n}).some(function(y){if(rest.concat(row).some(function(o){return o.a<y-1&&o.a+o.h>y+1}))return false;var near=rest.filter(function(o){return !col(o)});if(near.some(function(m){var z=m.a+m.h;return z<=y+1&&z>y-34&&m.a>=q.a-m.h-4&&near.some(function(n){return n.a>=y-1&&n.a<z+34&&n.x<m.x+m.w-1&&m.x<n.x+n.w-1})}))return false;line=y;return true});
+      var mine=b,other=0;rest.concat(row).forEach(function(o){if(o.a>=line-1)return;var z=o.a+o.h;if(row.indexOf(o)>=0||col(o)&&o.a>=q.a-1)mine=Math.max(mine,z);else other=Math.max(other,z)});
+      var all=mine>=other-1?d:Math.max(0,mine+d-other);
+      row.forEach(function(r){E.forEach(function(o){if(o!==q&&o.t&&o.a>=r.a-1&&o.a+o.h<=r.a+r.h+1&&o.x>=r.x-1&&o.x+o.w<=r.x+r.w+1&&o.a<b-2)o.s=Math.max(o.s,d)})});
+      rest.forEach(function(o){if(o.a>=line-1){o.a+=all;o.down+=all}else if(o.a>=b-2&&col(o)){o.a+=d;o.down+=d}});
+      back.concat(row.filter(function(o){return back.indexOf(o)<0})).forEach(function(o){var g=row.indexOf(o)>=0||o===card?d:o.a+o.h>=Math.min(line,H)-1||o.w>=W*0.7?all:d;o.h+=g;o.more+=g});
+      q.h+=d;add+=all});
+    E.forEach(function(o){if(o.down)o.e.style.translate='0 '+o.down+'px';if(o.more)o.e.style.height=o.h+'px'});if(add)s.style.height=H+add+'px'})}
+  grow();addEventListener('load',grow);addEventListener('resize',grow);if(document.fonts)document.fonts.ready.then(grow);
 });`;
 const autoTag = e => e.tag || (e.size >= 34 ? 'h2' : 'p');
 const secAnchor = (s, i) => s.anchor || 'block-' + (i + 1);
@@ -30,7 +53,7 @@ function secCss(s) {
     const q = eff(s, v), l = maps[v];
     if (over(s, v).hide) return media(v, `#b-${s.id}{display:none}\n`);
     let css = `#b-${s.id}{height:${U(l.h)};background:${color(q.bg)}${q.sticky ? ';position:sticky;top:0;z-index:50' : l.menu ? ';z-index:50' : ''}}\n`;
-    if (DEV.some(w => maps[w].menu)) css += l.menu ? `#mb-${s.id}{left:${U(l.menu.x)};top:${U(l.menu.y)};width:${U(l.menu.w)};height:${U(l.menu.h)};color:${menuInk(s, l.menu)}}\n#mn-${s.id}{background:${color(q.bg)};color:${menuInk(s, l.menu)};font-family:${fontCss('')};font-size:${U(18)};padding:${U(8)} 0 ${U(16)}}\n#mn-${s.id} a{padding:${U(12)} calc(50vw - ${U(PAGE[v] / 2 - SIDE[v])})}\n${s.els.filter(e => e.link && !l.menu.ids.includes(e.id)).map(e => `#mn-${s.id} [data-for=${e.id}]{display:none}\n`).join('')}` : `#mb-${s.id},#mn-${s.id}{display:none!important}\n`;
+    if (DEV.some(w => maps[w].menu)) css += l.menu ? `#mb-${s.id}{left:${U(l.menu.x)};top:${U(l.menu.y)};width:${U(l.menu.w)};height:${U(l.menu.h)};color:${menuInk(s, l.menu)}}\n#mn-${s.id}{top:max(100%,${U(l.menu.y + l.menu.h + 6)});background:${color(l.menu.bg || q.bg)};color:${menuInk(s, l.menu)};font-family:${fontCss('')};font-size:${U(18)};padding:${U(8)} 0 ${U(16)}}\n#mn-${s.id} a{padding:${U(12)} calc(50vw - ${U(PAGE[v] / 2 - SIDE[v])})}\n${s.els.filter(e => e.link && !l.menu.ids.includes(e.id)).map(e => `#mn-${s.id} [data-for=${e.id}]{display:none}\n`).join('')}` : `#mb-${s.id},#mn-${s.id}{display:none!important}\n`;
     for (const b of s.els) {
       const on = seenOn(s, b, maps), g = l.map[b.id], id = '#' + b.id, e = eff(b, v);
       if (!on.length) continue;
@@ -48,7 +71,7 @@ function menuHtml(s, maps) {
   return `\n<button class="mb" id="mb-${s.id}" type="button" aria-label="Меню" aria-expanded="false" aria-controls="mn-${s.id}">${BURGER}</button><nav class="mn" id="mn-${s.id}">${s.els.filter(e => ids.includes(e.id)).map(e => `<a data-for="${e.id}" href="${esc(href(e.link) || '#')}">${esc(e.text)}</a>`).join('')}</nav>`;
 }
 function secHtml(s, i, src, live) {
-  const maps = mapsOf(s);
+  const maps = mapsOf(s), SL = slots();
   return `<section class="s" id="b-${s.id}"><span id="${esc(secAnchor(s, i))}"></span><div class="c">\n` + s.els.map(e => {
     const on = seenOn(s, e, maps); if (!on.length) return '';
     const tag = e.type === 'text' ? autoTag(e) : 'div', l = !['form', 'html'].includes(e.type) && href(e.link);
@@ -56,15 +79,15 @@ function secHtml(s, i, src, live) {
     // Если текст или картинка на устройствах разные, в разметке лежат все варианты, CSS показывает нужный.
     const kinds = new Map(); for (const v of on) { const c = content(eff(e, v), src, live); kinds.set(c, [...(kinds.get(c) || []), KEY[v]]); }
     const seen = on.some(v => { const q = eff(e, v); return q.an && whenOf(q) === 'scroll'; });
-    return `<${tag} class="e t-${e.type}" id="${e.id}"${seen ? ' data-seen' : ''}>${[...kinds].map(([c, k]) => `<${name} class="i"${kinds.size > 1 ? ` data-on="${k.join(' ')}"` : ''}${attrs}>${c}</${name}>`).join('')}</${tag}>`;
+    return `<${tag} class="e t-${e.type}" id="${e.id}"${SL[e.id] ? ` data-slot="${SL[e.id]}"` : ''}${seen ? ' data-seen' : ''}>${[...kinds].map(([c, k]) => `<${name} class="i"${kinds.size > 1 ? ` data-on="${k.join(' ')}"` : ''}${attrs}>${c}</${name}>`).join('')}</${tag}>`;
   }).filter(Boolean).join('\n') + menuHtml(s, maps) + '\n</div></section>';
 }
 // Элементы вместе с тем, как они выглядят на каждом устройстве, где видны.
 const looks = secs => secs.flatMap(s => { const maps = mapsOf(s); return s.els.flatMap(e => seenOn(s, e, maps).map(v => eff(e, v))); });
 const usedAnims = secs => new Set(looks(secs).filter(e => e.an).map(e => e.an));
 const usedFonts = () => { const f = new Set([P.font, ...looks(P.sections).map(e => e.font)]); return Object.keys(P.assets).filter(k => P.assets[k].kind === 'font' && f.has(P.assets[k].family)); };
-const fontFaces = src => usedFonts().map(id => `@font-face{font-family:'${cv(P.assets[id].family)}';src:url("${src(id)}");font-display:swap}`).join('\n');
-const shell = (head, body) => `<!DOCTYPE html>\n<html lang="ru">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${esc(P.name)}</title>\n${head}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+const fontFaces = src => usedFonts().map(id => `@font-face{font-family:'${cv(P.assets[id].family)}';${P.assets[id].weight ? `font-weight:${num(P.assets[id].weight, 400)};` : ''}${P.assets[id].italic ? 'font-style:italic;' : ''}src:url("${src(id)}");font-display:swap}`).join('\n');
+const shell = (head, body) => `<!DOCTYPE html>\n<html lang="${/[а-яё]/i.test(all().map(e => e.text || '').join('')) || !all().some(e => e.text) ? 'ru' : 'en'}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${esc(P.name)}</title>\n${head}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 const dataSrc = id => { const a = P.assets[id]; return a ? `data:${a.mime};base64,${a.data}` : ''; };
 function buildSingle() {
   const css = [fontFaces(dataSrc), SITE_CSS(), keyframes(usedAnims(P.sections)), ...P.sections.map(secCss)].join('\n');
@@ -89,15 +112,34 @@ function leftovers() {
     lottie: live.filter(([, e]) => e.type === 'lottie').map(([s, e]) => `${s.name}: ${P.assets[e.asset]?.name}`)
   };
 }
+// Места для данных из админки: у каждого текста, фото, видео и ссылки свой понятный код.
+function slots() {
+  const out = {}; if (!P.admin.fill) return out; const count = {}, flat = t => (t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  // Название школы стоит в шапке, на первом экране и в подвале: это одно место.
+  const ends = [P.sections.slice(0, 2), P.sections.slice(-1)].map(l => new Set(l.flatMap(s => s.els).filter(e => e.type === 'text' && !e.link && e.size > 17).map(e => flat(e.text)))), school = P.sections.length > 2 ? [...ends[0]].filter(t => ends[1].has(t)) : [];
+  P.sections.forEach((s, i) => { const role = s.roles?.find(r => !['header', 'footer'].includes(r)) || s.roles?.[0] || slug(s.anchor || '') || 'block-' + (i + 1), known = []; for (const e of s.els) {
+    const a = P.assets[e.asset], kind = e.type === 'text' ? /^[\d$%.,:\s]+$/.test(e.text || '') ? 'number' : /^h[1-6]$/.test(e.tag || '') ? 'title' : e.link ? 'link' : 'text' : e.type === 'button' ? 'button' : e.type === 'video' ? 'video' : e.type === 'image' && a?.mime !== 'image/svg+xml' ? 'photo' : '';
+    if (!kind) continue; if (e.type === 'text' && school.includes(flat(e.text))) { out[e.id] = 'school-name'; continue; } const on = DEV.filter(v => shown(e, v) && !over(s, v).hide), key = e.text ? e.text.replace(/\s+/g, ' ').trim().toLowerCase() : e.asset;
+    // Тот же текст или фото, нарисованные отдельно для другого устройства, это одно место.
+    const twin = known.find(q => q.key === key && !q.on.some(v => on.includes(v))); if (twin) { out[e.id] = twin.slot; twin.on.push(...on); continue; }
+    const k = `${e.part || role}-${kind}`; count[k] = (count[k] || 0) + 1; out[e.id] = `${k}-${count[k]}`; known.push({ key, on, slot: out[e.id] });
+  }
+    // Фото быстрой ссылки получает номер той ссылки, у которой стоит.
+    const mid = e => [e.x + e.w / 2, e.y + e.h / 2], links = s.els.filter(e => /^links-link-/.test(out[e.id]) && shown(e, 'd')), pics = s.els.filter(e => /^links-photo-/.test(out[e.id]) && shown(e, 'd'));
+    if (links.length > 1 && pics.length === links.length) { const near = pics.map(p => { const [x, y] = mid(p); return links.map(l => [Math.hypot(mid(l)[0] - x, mid(l)[1] - y), l]).sort((a, b) => a[0] - b[0])[0][1]; }); if (new Set(near).size === links.length) { const to = Object.fromEntries(pics.map((p, j) => [out[p.id], out[near[j].id].replace('link-', 'photo-')])); for (const e of s.els) if (to[out[e.id]]) out[e.id] = to[out[e.id]]; } }
+  });
+  return out;
+}
 const DIRS = { font: 'fonts', video: 'video', lottie: 'lottie' };
 const styleOf = e => {
   const t = ['text', 'button', 'form'].includes(e.type), a = e.an && { name: e.an, when: whenOf(e), seconds: num(e.ad, .8), delay: num(e.adl), easing: e.ae || Object.keys(EASES)[0] };
   return {
-    text: e.text, color: t ? color(e.color || '@ink') : undefined, fontFamily: t ? fontCss(e.font) : undefined, fontWeight: t ? num(e.weight, 400) : undefined, lineHeight: t ? num(e.lh, 1.4) : undefined, letterSpacing: t && e.ls ? num(e.ls) + 'em' : undefined, textAlign: t ? e.align || 'left' : undefined,
+    text: e.text, color: t ? color(e.color || '@ink') : undefined, fontFamily: t ? fontCss(e.font) : undefined, fontWeight: t ? num(e.weight, 400) : undefined, lineHeight: t ? num(e.lh, 1.4) : undefined, letterSpacing: t && e.ls ? num(e.ls) + 'em' : undefined, textAlign: t ? e.align || 'left' : undefined, underline: t && e.ul ? 'да' : undefined, italic: t && e.it ? 'да' : undefined, uppercase: t && e.up ? 'да' : undefined,
     background: e.bg ? color(e.bg) : undefined, radius: num(e.radius) || undefined, border: e.bw ? `${num(e.bw)}px solid ${color(e.bc || '@ink')}` : undefined, shadow: e.shadow || undefined, opacity: num(e.op, 100) !== 100 ? num(e.op, 100) / 100 : undefined, rotate: num(e.rot) || undefined, objectFit: ['image', 'video'].includes(e.type) ? e.fit || 'cover' : undefined, objectPosition: e.fx != null || e.fy != null ? `${num(e.fx, 50)}% ${num(e.fy, 50)}%` : undefined, animation: a || undefined
   };
 };
 function buildPackage() {
+  const SL = slots();
   const files = [], path = {};
   let n = 0;
   for (const id of new Set([...looks(P.sections).map(e => e.asset), ...usedFonts()])) {
@@ -123,7 +165,7 @@ function buildPackage() {
       ...Object.fromEntries(DEV.map(v => [KEY[v], over(s, v).hide ? 'hidden' : { height: maps[v].h, background: color(eff(s, v).bg), sticky: !!eff(s, v).sticky, menu: maps[v].menu ? { ...maps[v].menu, links: maps[v].menu.ids.map(id => { const e = s.els.find(q => q.id === id); return { text: e.text, link: href(e.link) }; }) } : undefined }])),
       elements: s.els.map(e => {
         const on = seenOn(s, e, maps); if (!on.length) return null;
-        const main = styleOf(eff(e, on[0])), out = { id: e.id, type: e.type, name: e.name, tag: e.type === 'text' ? autoTag(e) : undefined, fields: e.fields, alt: e.alt, link: href(e.link) || undefined, note: e.note?.trim() || undefined, style: main };
+        const main = styleOf(eff(e, on[0])), out = { id: e.id, type: e.type, name: e.name, tag: e.type === 'text' ? autoTag(e) : undefined, slot: SL[e.id], fields: e.fields, alt: e.alt, link: href(e.link) || undefined, note: e.note?.trim() || undefined, style: main };
         for (const v of DEV) {
           if (!on.includes(v)) { out[KEY[v]] = 'hidden'; continue; }
           const q = eff(e, v), g = maps[v].map[e.id], st = styleOf(q), diff = Object.fromEntries(Object.keys(st).filter(k => JSON.stringify(st[k]) !== JSON.stringify(main[k])).map(k => [k, st[k] ?? null]));
@@ -147,6 +189,8 @@ const GOAL = {
   admin: () => `Собери этот сайт один в один в админке: ${P.admin.system?.trim() || 'какой именно, спроси у пользователя'}.`,
   into: () => `Встрой этот сайт один в один в готовый проект: ${P.admin.system?.trim() || 'какой именно, спроси у пользователя'}. Сначала изучи, как проект устроен, и следуй его правилам.`
 };
+// Платные шрифты макета в архив не кладём, но называем: в админке они могут быть подключены.
+function fontNote() { const m = new Map(); for (const e of looks(P.sections)) if (e.fo) m.set(e.fo, e.font); return m.size ? `- В макете были платные шрифты, в архиве вместо них похожие свободные: ${[...m].map(([a, b]) => `${a} → ${b}`).join(', ')}. Если в админке подключён оригинал, ставь его и проверь переносы строк.\n` : ''; }
 function promptText(plan, refs) {
   const q = leftovers(), kind = GOAL[P.admin.kind] ? P.admin.kind : 'repeat', list = (t, a) => a.length ? `\n${t}\n\n${bullets(a)}\n` : '';
   const notes = [...plan.filter(s => s.note).map(s => `**${s.name}**: ${s.note.replace(/\n/g, ' ')}`), ...plan.flatMap(s => s.elements.filter(e => e.note).map(e => `**${s.name}**, \`#${e.id}\`${e.style.text ? ` («${e.style.text.split('\n')[0].slice(0, 50)}»)` : ''}: ${e.note.replace(/\n/g, ' ')}`))];
@@ -156,7 +200,24 @@ function promptText(plan, refs) {
 ${GOAL[kind]()}
 
 Дизайн готов и утверждён. Ничего не улучшай, не переставляй и не переписывай: результат должен совпасть с эталоном на компьютере, планшете и телефоне.
-${P.admin.notes?.trim() ? `\n## Пожелания пользователя\n\n${P.admin.notes.trim()}\n` : ''}${notes.length ? `\n## Задачи по конкретным местам\n\n${bullets(notes)}\n` : ''}
+${P.admin.fill ? `
+## Что берётся из админки
+
+Архив задаёт блоки: раскладку, размеры, отступы, формы, рамки, фоны и поведение на трёх устройствах. Это повтори точно.
+Содержимое приходит из админки по ID: тексты, цвета, фото, видео, быстрые ссылки, новости и события. В архиве на их месте заглушки.
+
+- Каждое такое место отмечено атрибутом \`data-slot\` в HTML, полем \`slot\` в \`layout.json\` и кодом в \`TZ.md\`, например \`news-photo-1\`. Подставь туда данные из админки по ID, которые дал пользователь.
+- Если для места нет ID, оставь заглушку и перечисли такие места в конце. Сам данные не придумывай.
+- Цвета сайта собраны в \`layout.json\`, поле \`theme\`. Цвета из админки ставь вместо них во всех местах, где они использованы, в том числе внутри SVG.
+- Фото из админки вписывай в ту же рамку: размер, форму, скругление и способ заполнения не меняй.
+- Если настоящий текст длиннее заглушки, блок растёт вниз, а шрифт и ширина остаются прежними. Это уже делает \`script.js\`: он сдвигает всё, что ниже, и растит подложку. Ничего переделывать не нужно.
+- Место \`school-name\` встречается несколько раз: это название школы, подставь его везде.
+${Object.values(slots()).some(v => /^links-photo-/.test(v)) ? '- У быстрых ссылок номера совпадают: \`links-photo-2\` относится к \`links-link-2\`.\n' : ''}- В эталоне ссылка стоит только на тексте. На карточках быстрых ссылок растяни её на всю карточку, вид не меняй.
+- Заголовок страницы, язык и описания картинок тоже возьми из админки, если они там есть.
+- Форму SVG не перерисовывай. Меняй в них только цвета темы. Цвета вне темы перечислены в \`TZ.md\`, их оставь.
+- Стрелки, поиск, пауза, точки под слайдером, а иногда и кнопка меню нарисованы картинками. Если в админке есть слайдер, поиск, видео или меню, подключи их и сохрани вид. Если нет, оставь картинку и перечисли такие места в конце.
+- Если новости, события или ссылки приходят списком, бери за образец первую карточку и шаг между карточками. Если приходят по одной, заполняй места по номерам.
+` : ''}${P.admin.notes?.trim() ? `\n## Пожелания пользователя\n\n${P.admin.notes.trim()}\n` : ''}${notes.length ? `\n## Задачи по конкретным местам\n\n${bullets(notes)}\n` : ''}
 ## Что в архиве
 
 - \`index.html\`, \`style.css\`, \`script.js\`: готовый рабочий сайт. Это эталон.
@@ -177,8 +238,8 @@ ${refs.length ? '- `examples/`: чужие сайты, на которые ор�
 ${kind === 'repeat' ? '' : '6. Работай в черновике. Перед публикацией и изменением существующих страниц спроси пользователя.\n'}
 ## Когда работа принята
 
-- Порядок, размеры и места элементов совпадают с эталоном на всех трёх ширинах, расхождение не больше 2 px.
-- Тексты совпадают дословно, цвета, шрифты, скругления и тени те же.
+- Порядок, размеры и места элементов совпадают с эталоном на всех трёх ширинах, расхождение не больше 2 px.${P.admin.fill ? ' Исключение: блок, который вырос под настоящий текст.' : ''}
+- ${P.admin.fill ? 'Там, где данных из админки ещё нет, тексты совпадают с эталоном дословно. Цвета' : 'Тексты совпадают дословно, цвета'}, шрифты, скругления и тени те же.
 - То, что скрыто или изменено только на одном устройстве, скрыто или изменено только там.
 - Анимации те же и запускаются в тот же момент. Ссылки ведут туда же.
 - Нет горизонтальной прокрутки.
@@ -187,14 +248,20 @@ ${kind === 'repeat' ? '' : '6. Работай в черновике. Перед 
 ## Важно
 
 - Не придумывай отзывы, цифры, цены и контакты.
-${forms.length ? `- Формы (${forms.join(', ')}) сейчас никуда не отправляются. Спроси, куда слать заявки.\n` : ''}${list('Остались тексты-заготовки. Перенеси как есть и спроси, чем заменить:', counted(q.texts))}${list('Не хватает картинок, на их месте серый прямоугольник:', q.images)}${list('Программа заметила. Перенеси как в эталоне и спроси, что с этим делать:', counted(checks().filter(c => !['Текст из заготовки', 'Нет картинки', 'Куда слать заявки?'].includes(c.kind)).map(c => `${c.kind}. ${c.text}`)))}${list('Блоки разобраны с других сайтов. Спроси, чем заменить чужие тексты, фото и логотипы:', q.borrowed)}${list('Lottie-анимации, для них нужен плеер. Файл указан в атрибуте data-lottie:', q.lottie)}${refs.length ? `\n## Примеры\n\n${bullets(refs.map(r => `${r.name}${r.url ? ` (${r.url})` : ''}${r.file ? `, \`${r.file}\`` : ''}${r.note?.trim() ? ': ' + r.note.trim().replace(/\n/g, ' ') : ''}`))}\n` : ''}`;
+${forms.length ? `- Формы (${forms.join(', ')}) сейчас никуда не отправляются. Спроси, куда слать заявки.\n` : ''}${P.admin.fill ? fontNote() : ''}${list('Остались тексты-заготовки. Перенеси как есть и спроси, чем заменить:', counted(q.texts))}${list('Не хватает картинок, на их месте серый прямоугольник:', q.images)}${list('Программа заметила. Перенеси как в эталоне и спроси, что с этим делать:', counted(checks().filter(c => !['Текст из заготовки', 'Нет картинки', 'Куда слать заявки?'].includes(c.kind)).map(c => `${c.kind}. ${c.text}`)))}${list('Блоки разобраны с других сайтов. Спроси, чем заменить чужие тексты, фото и логотипы:', q.borrowed)}${list('Lottie-анимации, для них нужен плеер. Файл указан в атрибуте data-lottie:', q.lottie)}${refs.length ? `\n## Примеры\n\n${bullets(refs.map(r => `${r.name}${r.url ? ` (${r.url})` : ''}${r.file ? `, \`${r.file}\`` : ''}${r.note?.trim() ? ': ' + r.note.trim().replace(/\n/g, ' ') : ''}`))}\n` : ''}`;
+}
+// Цвета, которые записаны в макете напрямую и от темы не зависят.
+function otherColors() {
+  if (!P.admin.fill) return ''; const T = new Set(Object.values(P.theme).map(v => String(v).toLowerCase())), n = {}, put = c => { c = c.toLowerCase(); if (!T.has(c) && !['#ffffff', '#000000'].includes(c)) n[c] = (n[c] || 0) + 1; };
+  for (const e of looks(P.sections)) { for (const k of ['color', 'bg', 'bc']) (String(e[k] || '').match(/#[0-9a-f]{6}/gi) || []).forEach(put); const a = P.assets[e.asset]; if (a?.mime === 'image/svg+xml' && a.data.length < 40000) [...new Set(atob(a.data).match(/#[0-9a-f]{6}/gi) || [])].forEach(put); }
+  const L = Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 14).map(q => `\`${q[0]}\``); return L.length ? ` Цвета вне темы, от админки не зависят: ${L.join(', ')}.` : '';
 }
 function specText(plan) {
   const cell = s => String(s).replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' / '), NAMES = Object.fromEntries(DEV.map(v => [KEY[v], VIEWS[v]]));
   const pos = g => g === 'hidden' ? 'скрыт' : `x ${g.x}, y ${g.y}, ${g.w}×${g.h}${g.fontSize ? `, шрифт ${g.fontSize}` : ''}`;
   const anim = a => a ? `${animLabel(a.name)}, ${TRIGGERS[a.when].toLowerCase()}, ${a.seconds} с${a.delay ? `, задержка ${a.delay} с` : ''}` : 'нет';
   const show = (k, v) => k === 'animation' ? anim(v) : v == null ? 'нет' : cell(v);
-  const RU = { text: 'текст', color: 'цвет', fontFamily: 'шрифт', fontWeight: 'толщина', lineHeight: 'высота строки', letterSpacing: 'разрядка', textAlign: 'выравнивание', background: 'фон', radius: 'скругление', border: 'рамка', shadow: 'тень', opacity: 'прозрачность', rotate: 'поворот', objectFit: 'заполнение', objectPosition: 'кадр', animation: 'анимация' };
+  const RU = { text: 'текст', color: 'цвет', fontFamily: 'шрифт', fontWeight: 'толщина', lineHeight: 'высота строки', letterSpacing: 'разрядка', textAlign: 'выравнивание', underline: 'подчёркивание', italic: 'курсив', uppercase: 'прописные', background: 'фон', radius: 'скругление', border: 'рамка', shadow: 'тень', opacity: 'прозрачность', rotate: 'поворот', objectFit: 'заполнение', objectPosition: 'кадр', animation: 'анимация' };
   return `# ТЗ: ${P.name}
 
 Размеры в пикселях макета: компьютер ${PAGE.d}, планшет ${PAGE.t}, телефон ${PAGE.m}. x и y отсчитываются от левого верхнего угла блока, центр страницы: ${PAGE.d / 2}, ${PAGE.t / 2} и ${PAGE.m / 2}.
@@ -203,7 +270,7 @@ function specText(plan) {
 |---|---|---|
 ${DEV.map(v => `| ${VIEWS[v]} | \`${MEDIA[v]}\` | ширина экрана / ${PAGE[v]}, не больше ${UMAX[v]} |`).join('\n')}
 
-Цвета сайта: ${Object.entries(P.theme).filter(([, v]) => /^#/.test(v)).map(([k, v]) => `${k} \`${v}\``).join(', ')}. Шрифт сайта: \`${fontCss('')}\`.
+Цвета сайта: ${Object.entries(P.theme).filter(([, v]) => /^#/.test(v)).map(([k, v]) => `${k} \`${v}\``).join(', ')}. Шрифт сайта: \`${fontCss('')}\`.${otherColors()}
 
 ${plan.map((s, i) => `## ${i + 1}. ${s.name}
 
@@ -213,7 +280,7 @@ ${bullets(Object.keys(NAMES).map(k => `${NAMES[k]}: ${s[k] === 'hidden' ? 'бл�
 
 | Элемент | Компьютер | Планшет | Телефон |
 |---|---|---|---|
-${s.elements.map(e => `| \`#${e.id}\` ${TYPES[e.type].toLowerCase()}${e.style.text ? ` «${cell(e.style.text)}»` : ''} | ${pos(e.desktop)} | ${pos(e.tablet)} | ${pos(e.phone)} |`).join('\n')}
+${s.elements.map(e => `| \`#${e.id}\` ${TYPES[e.type].toLowerCase()}${e.slot ? ` \`${e.slot}\`` : ''}${e.style.text ? ` «${cell(e.style.text)}»` : ''} | ${pos(e.desktop)} | ${pos(e.tablet)} | ${pos(e.phone)} |`).join('\n')}
 
 ${bullets(s.elements.map(e => `\`#${e.id}\`: ${[...Object.entries(e.style).filter(([k, v]) => v != null && k !== 'text' && !(k === 'fontFamily' && v === fontCss(''))).map(([k, v]) => `${RU[k]} ${show(k, v)}`), e.tag && `тег ${e.tag}`, e.link && `ссылка ${e.link}`, e.alt && `описание «${cell(e.alt)}»`].filter(Boolean).join('; ') || 'без особых стилей'}${Object.keys(NAMES).filter(k => e[k].changes).map(k => `. **${NAMES[k]}, отличия:** ${Object.entries(e[k].changes).map(([f, v]) => `${RU[f]} ${show(f, v)}`).join('; ')}`).join('')}`))}
 `).join('\n')}`;
