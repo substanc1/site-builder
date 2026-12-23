@@ -4,10 +4,11 @@
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="make.css"><style id="base"></style><style id="kf"></style></head>
 <body>
 <header id="bar">
-  <div class="bl"><input id="pname" aria-label="Название проекта" spellcheck="false"><span id="state" hidden></span>
+  <div class="bl"><button data-cmd="side" data-ico="side" title="Убрать или показать боковые панели" aria-label="Боковые панели"></button>
+  <div id="views" role="group" aria-label="Устройство"><button data-view="d" data-ico="d" aria-label="Компьютер"></button><button data-view="t" data-ico="t" aria-label="Планшет"></button><button data-view="m" data-ico="m" aria-label="Телефон"></button></div><i class="sep"></i><input id="pname" aria-label="Название проекта" spellcheck="false"><span id="state" hidden></span>
     <div class="seg"><button data-cmd="undo" data-ico="undo" title="Отменить (⌘Z)" aria-label="Отменить"></button><button data-cmd="redo" data-ico="redo" title="Вернуть (⇧⌘Z)" aria-label="Вернуть"></button></div></div>
-  <div class="seg" id="views" role="group" aria-label="Устройство"><button data-view="d" data-ico="d" title="Компьютер (1)"><span>Компьютер</span></button><button data-view="t" data-ico="t" title="Планшет (2)"><span>Планшет</span></button><button data-view="m" data-ico="m" title="Телефон (3)"><span>Телефон</span></button></div>
-  <div class="br"><button data-cmd="make" data-ico="blocks" title="Собрать сайт по стилю из ваших макетов"><span>Собрать сайт</span></button><button data-cmd="keys" data-ico="help" title="Как быстрее работать (?)" aria-label="Подсказки"></button><button data-cmd="update" data-ico="rotate" id="upd" hidden><span>Обновить</span></button><button data-cmd="preview" data-ico="play" title="Посмотреть сайт на трёх устройствах (⌘P)"><span>Просмотр</span></button><button data-cmd="save" data-ico="save" class="primary" title="Собрать ZIP: сайт, CSS, SVG, картинки и промт для Claude (⌘S)"><span>Сохранить</span></button></div>
+  <div id="mode" role="group" aria-label="Режим"><button data-cmd="closePreview" title="Двигать и менять элементы">Правка</button><button data-cmd="preview" title="Посмотреть живой сайт: анимации, наведение, ссылки (⌘P)">Просмотр</button></div>
+  <div class="br"><button data-cmd="make" data-ico="blocks" title="Собрать сайт по стилю из ваших макетов"><span>Собрать сайт</span></button><button data-cmd="keys" data-ico="help" title="Как быстрее работать (?)" aria-label="Подсказки"></button><button data-cmd="update" data-ico="rotate" id="upd" hidden><span>Обновить</span></button><button data-cmd="save" data-ico="save" class="primary" title="Собрать ZIP: сайт, CSS, SVG, картинки и промт для Claude (⌘S)"><span>Сохранить</span></button></div>
 </header>
 <main>
   <aside id="left"><nav id="tabs"><button data-tab="blocks" data-ico="blocks"><span>Блоки</span></button><button data-tab="files" data-ico="files"><span>Файлы</span></button><button data-tab="refs" data-ico="refs"><span>Примеры</span></button><button data-tab="layers" data-ico="layers"><span>Слои</span></button><button data-tab="check" data-ico="check"><span>Проверка</span><i id="badge" hidden></i></button></nav><div id="panel"></div></aside>
@@ -21,6 +22,6 @@
 </main>
 <div id="measure" aria-hidden="true"></div><div id="toast" role="status"></div>
 <dialog id="dlg"></dialog>
-<div id="pv" hidden><div class="pvbar"><div id="pvtop"></div><span class="grow"></span><button data-cmd="closePreview" class="primary">Закрыть</button></div><div id="pvbox"></div></div>
-<script src="icons.js"></script><script src="core.js"></script><script src="presets.js"></script><script src="export.js"></script><script src="preview.js"></script><script src="editor.js"></script><script src="ux.js"></script><script src="xd.js"></script><script src="make.js"></script><script src="makeui.js"></script><script src="update.js"></script>
+<div id="pv" hidden><div id="pvbox"></div><div class="pvbar" id="pvtop"></div></div>
+<script src="icons.js"></script><script src="core.js"></script><script src="presets.js"></script><script src="export.js"></script><script src="preview.js"></script><script src="editor.js"></script><script src="ux.js"></script><script src="xd.js"></script><script src="make.js"></script><script src="makeui.js"></script><script src="folder.js"></script><script src="update.js"></script>
 </body></html>

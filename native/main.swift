@@ -112,60 +112,155 @@ func tool(_ path: String, _ args: [String]) async throws {
 }
 
 /// Открывает сайт-пример в невидимом окне, снимает его целиком и разбирает на слои.
-@MainActor final class Capture: NSObject, WKNavigationDelegate {
+/// Картинки и стили старых сайтов берём по https: по http система их не отдаёт.
+func secure(_ u: URL) -> URL {
+    guard u.scheme == "http", var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return u }
+    c.scheme = "https"; if c.port == 80 { c.port = nil }; return c.url ?? u
+}
+func httpURL(_ v: String?) -> URL? {
+    guard let v, let u = URL(string: v), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host != nil else { return nil }
+    return u
+}
+@MainActor final class Capture: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     private let size = NSSize(width: 1440, height: 900)
     private var web: WKWebView!, window: NSWindow!
-    private var wait: CheckedContinuation<Void, Error>?
+    private var person: CheckedContinuation<Bool, Never>?
+    private var failed: Error?, committed = false, loaded = false, status = 200
 
-    func run(_ url: URL) async throws -> [String: Any] {
+    // Окно невидимо, и браузер не рисует кадры. Без этого не появятся значки и блоки, которые сайт показывает при прокрутке.
+    // Заодно запоминаем, каким был блок до появления: так узнаём анимацию. Бесконечные сцены замедляем, иначе они занимают всё время.
+    private let shim = """
+    {let n=0;window.requestAnimationFrame=f=>setTimeout(()=>f(performance.now()),++n<900?16:400);window.cancelAnimationFrame=clearTimeout;}
+    window.IntersectionObserver=class{constructor(f){this.f=f}observe(t){if(!t||!t.getBoundingClientRect)return;try{const s=getComputedStyle(t);if(!t.hasAttribute('data-sb-was'))t.setAttribute('data-sb-was',JSON.stringify([s.opacity,s.transform,s.transitionDuration,s.transitionDelay,s.transitionTimingFunction,s.translate,s.scale]))}catch{}setTimeout(()=>{const r=t.getBoundingClientRect();try{this.f([{isIntersecting:true,intersectionRatio:1,target:t,boundingClientRect:r,intersectionRect:r,rootBounds:null,time:performance.now()}],this)}catch{}},60)}unobserve(){}disconnect(){}takeRecords(){return[]}};
+    """
+
+    func run(_ first: URL, show: Bool) async throws -> [String: Any] {
         let c = WKWebViewConfiguration()
         c.websiteDataStore = .nonPersistent()
         c.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
         c.mediaTypesRequiringUserActionForPlayback = .all
-        // Окно невидимо, и браузер не рисует кадры. Без этого не появятся значки и блоки, которые сайт показывает при прокрутке.
-        c.userContentController.addUserScript(WKUserScript(source: """
-        window.requestAnimationFrame=f=>setTimeout(()=>f(performance.now()),16);window.cancelAnimationFrame=clearTimeout;
-        window.IntersectionObserver=class{constructor(f){this.f=f}observe(t){setTimeout(()=>{const r=t.getBoundingClientRect();try{this.f([{isIntersecting:true,intersectionRatio:1,target:t,boundingClientRect:r,intersectionRect:r,rootBounds:null,time:performance.now()}],this)}catch{}},30)}unobserve(){}disconnect(){}takeRecords(){return[]}};
-        """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        c.userContentController.addUserScript(WKUserScript(source: shim, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: c)
         web.navigationDelegate = self
-        window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: size.width, height: size.height), styleMask: .borderless, backing: .buffered, defer: false)
+        web.uiDelegate = self
+        window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: size.width, height: size.height), styleMask: show ? [.titled, .closable] : .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = web
-        window.orderBack(nil)
-        defer { web.stopLoading(); window.orderOut(nil) }
-
-        let timeout = Task { try await Task.sleep(nanoseconds: 40_000_000_000); self.finish(Fail("сайт не ответил за 40 секунд")) }
-        defer { timeout.cancel() }
-        try await withCheckedThrowingContinuation { (k: CheckedContinuation<Void, Error>) in wait = k; web.load(URLRequest(url: url)) }
-        try await pause(1.5)
+        defer { web.stopLoading(); window.delegate = nil; window.orderOut(nil) }
+        if show { try await person(first) } else { window.orderBack(nil); try await open(first) }
+        let human = (try? await js("return /just a moment|attention required|checking your browser|verify you are human|access denied/i.test(document.title)||!!document.querySelector('#challenge-form,#cf-challenge-running,iframe[src*=\"challenges.cloudflare\"]')")) as? Bool ?? false
+        if status >= 400 && status != 404 || human, !show {
+            throw Fail("LOCK сайт пускает только обычных посетителей")
+        }
+        if status == 404 { throw Fail("такой страницы на сайте нет (ошибка 404)") }
 
         // Прокрутка, чтобы подгрузились ленивые картинки и сработали анимации появления.
-        _ = try await js("const s=document.createElement('style');s.textContent='html{scroll-behavior:auto!important}*,*::before,*::after{transition:none!important}';document.head.append(s);return 1")
+        _ = try await js("const s=document.createElement('style');s.id='sb-still';s.textContent='html{scroll-behavior:auto!important}*,*::before,*::after{transition:none!important}';document.head.append(s);for(const i of document.querySelectorAll('img[loading=lazy]'))i.loading='eager';return 1")
         var height = min(try await pageHeight(), 14000), y = 0.0
         while y < height { _ = try await js("scrollTo(0,\(y));\(settle)return 1"); try await pause(0.15); y += 700 }
         height = min(try await pageHeight(), 14000)
         _ = try await js("scrollTo(0,0);\(settle)return 1")
         try await pause(0.6)
         _ = try await js("\(settle)await Promise.race([Promise.all([...document.images].map(i=>{i.decoding='sync';return i.decode().catch(()=>0)})),new Promise(r=>setTimeout(r,5000))]);return 1")
+        // Стили с других адресов страница прочитать не даёт, поэтому скачиваем их сами.
+        let far = (try? await js("const o=new Set;for(const s of document.styleSheets){try{s.cssRules;for(const r of s.cssRules)if(r.styleSheet){try{r.styleSheet.cssRules}catch{o.add(r.styleSheet.href)}}}catch{if(s.href)o.add(s.href)}}for(const u of document.querySelectorAll('svg use')){const h=u.getAttribute('href')||u.getAttribute('xlink:href')||'';if(h&&h[0]!=='#')o.add(new URL(h,location.href).href.split('#')[0])}return [...o].slice(0,24)")) as? [String] ?? []
+        sheets = await texts(far)
 
         guard let src = Bundle.main.url(forResource: "extract", withExtension: "js"), let code = try? String(contentsOf: src, encoding: .utf8) else { throw Fail("не найден extract.js") }
-        let layers = try await js(code) as? String ?? "{\"sections\":[],\"els\":[]}"
+        let layers = try await js(code, ["SHEETS": sheets, "FIRST": true], 60) as? String ?? "{\"sections\":[],\"els\":[]}"
         let title = web.title ?? ""
         // Тот же сайт на планшете и телефоне: места элементов берём настоящие, а не придумываем.
-        var other: [String: String] = [:]
+        var other: [String: String] = [:], pics: [String: String] = [:]; let plain = settle
         for (v, w) in [("t", 834.0), ("m", 390.0)] {
             try await resize(w)
-            other[v] = try? await js(code) as? String
+            other[v] = try? await js(code, ["SHEETS": sheets, "FIRST": false], 40) as? String
+            pics.merge(await crops("@" + v)) { a, _ in a }
             #if SELFTEST
+            settle = frozen; defer { settle = plain }
             if let d = try? await photo(w) { try? d.write(to: URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("site-\(v).jpg")) }
             #endif
         }
         try await resize(size.width)
+        settle = frozen
         let shot = try await photo(size.width)
-        var out: [String: Any] = ["title": title, "shot": shot.base64EncodedString(), "layers": layers]
+        #if SELFTEST
+        try? shot.write(to: URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("site-d.jpg"))
+        #endif
+        var out: [String: Any] = ["title": title, "shot": shot.base64EncodedString(), "layers": layers, "crops": pics.merging(await crops("")) { a, _ in a }, "url": web.url?.absoluteString ?? first.absoluteString]
         for (v, l) in other { out["layers_" + v] = l }
         return out
+    }
+    private var sheets: [String: String] = [:]
+    /// Открывает адрес. Полной загрузки не ждём: видео, чаты и 3D-сцены могут грузиться бесконечно, а страница уже готова.
+    private func open(_ first: URL) async throws {
+        var tries = [first]
+        if first.scheme == "https", var c = URLComponents(url: first, resolvingAgainstBaseURL: false) {
+            if let h = c.host, !h.hasPrefix("www."), h.split(separator: ".").count == 2 { c.host = "www." + h; if let u = c.url { tries.append(u) }; c.host = h }
+            c.scheme = "http"; if let u = c.url { tries.append(u) }
+        }
+        var last: Error = Fail("сайт не ответил")
+        for u in tries {
+            failed = nil; committed = false; loaded = false; status = 200
+            web.load(URLRequest(url: u, timeoutInterval: 30))
+            let t0 = Date(); var still = 0, size = -1, ready = Date?.none
+            while true {
+                try await pause(0.4)
+                if let e = failed { last = e; break }
+                let t = Date().timeIntervalSince(t0)
+                if !committed { if t > 30 { last = Fail("сайт не ответил за 30 секунд"); web.stopLoading(); break }; continue }
+                if loaded { try await pause(1.5); return }
+                // Страница построена и больше не меняется: можно снимать.
+                let n = ((try? await js("return document.readyState==='loading'?-1:document.body?document.body.getElementsByTagName('*').length:-1", [:], 6)) as? NSNumber)?.intValue ?? -1
+                if n > 5 { ready = ready ?? Date() }
+                still = n > 5 && n == size ? still + 1 : 0; size = n
+                if let r = ready, still >= 5, Date().timeIntervalSince(r) > 6 { return }
+                if t > 45 { if ready != nil { return }; last = Fail("страница слишком тяжёлая и не открылась за 45 секунд"); web.stopLoading(); break }
+            }
+        }
+        throw last
+    }
+    /// Обычное окно: человек сам входит на сайт или проходит проверку, потом нажимает кнопку.
+    private func person(_ u: URL) async throws {
+        window.title = "Откройте нужную страницу и нажмите «Скопировать»"
+        let b = NSButton(title: "Скопировать эту страницу", target: self, action: #selector(taken)); b.bezelStyle = .rounded; b.keyEquivalent = "\r"; b.sizeToFit()
+        let a = NSTitlebarAccessoryViewController(); a.view = NSView(frame: NSRect(x: 0, y: 0, width: b.frame.width + 16, height: 30)); b.setFrameOrigin(NSPoint(x: 0, y: 0)); a.view.addSubview(b); a.layoutAttribute = .right
+        window.addTitlebarAccessoryViewController(a); window.delegate = self; window.center(); window.makeKeyAndOrderFront(nil)
+        web.load(URLRequest(url: u))
+        guard await withCheckedContinuation({ person = $0 }) else { throw Fail("STOP") }
+        status = 200
+    }
+    @objc private func taken() { let p = person; person = nil; p?.resume(returning: true) }
+    func windowWillClose(_ n: Notification) { let p = person; person = nil; p?.resume(returning: false) }
+    private func texts(_ urls: [String]) async -> [String: String] {
+        let cfg = URLSessionConfiguration.ephemeral; cfg.timeoutIntervalForRequest = 12
+        let s = URLSession(configuration: cfg), ref = web.url?.absoluteString
+        return await withTaskGroup(of: (String, String)?.self) { g in
+            for v in urls { guard let u = httpURL(v).map(secure) else { continue }
+                g.addTask { var r = URLRequest(url: u); r.setValue(ref, forHTTPHeaderField: "Referer"); r.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+                    guard let (d, resp) = try? await s.data(for: r), d.count < 4_000_000, (resp as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
+                    return (v, String(decoding: d, as: UTF8.self)) } }
+            var out: [String: String] = [:]; for await x in g { if let x { out[x.0] = x.1 } }; return out
+        }
+    }
+    /// Рисованные сцены и видео без обложки снимаем отдельной картинкой, без надписей поверх.
+    private func crops(_ mark: String) async -> [String: String] {
+        var out: [String: String] = [:]
+        guard let ids = (try? await js("return [...document.querySelectorAll('[data-sb-crop]')].slice(0,12).map(n=>n.getAttribute('data-sb-crop'))")) as? [String] else { return out }
+        for id in ids {
+            guard let r = (try? await js("let s=document.getElementById('sb-crop');if(!s){s=document.createElement('style');s.id='sb-crop';document.head.append(s)}s.textContent='body *{visibility:hidden!important}[data-sb-crop=\"\(id)\"],[data-sb-crop=\"\(id)\"] *{visibility:visible!important}';const n=document.querySelector('[data-sb-crop=\"\(id)\"]');n.scrollIntoView({block:'start'});const b=n.getBoundingClientRect();return [b.left,b.top,b.width,b.height]")) as? [NSNumber], r.count == 4 else { continue }
+            try? await pause(0.25)
+            let q = NSRect(x: r[0].doubleValue, y: r[1].doubleValue, width: r[2].doubleValue, height: r[3].doubleValue).intersection(NSRect(origin: .zero, size: size)); if q.width < 8 || q.height < 8 { continue }
+            let c = WKSnapshotConfiguration(); c.rect = q
+            if let i = try? await web.takeSnapshot(configuration: c), let t = i.tiffRepresentation, let b = NSBitmapImageRep(data: t), mark.isEmpty || !blank(b), let d = b.representation(using: .jpeg, properties: [.compressionFactor: 0.86]) { out[id + mark] = d.base64EncodedString() }
+        }
+        _ = try? await js("document.getElementById('sb-crop')?.remove();return 1")
+        return out
+    }
+    /// На узком экране сцена или видео иногда не успевает нарисоваться: тогда остаётся снимок с компьютера.
+    private func blank(_ b: NSBitmapImageRep) -> Bool {
+        var n: [Int: Int] = [:]
+        for y in 0..<14 { for x in 0..<14 { if let c = b.colorAt(x: b.pixelsWide * (2 * x + 1) / 28, y: b.pixelsHigh * (2 * y + 1) / 28)?.usingColorSpace(.deviceRGB) { n[Int(c.redComponent * 15) << 8 | Int(c.greenComponent * 15) << 4 | Int(c.blueComponent * 15), default: 0] += 1 } } }
+        return (n.values.max() ?? 0) > 170
     }
     private func resize(_ w: Double) async throws {
         window.setContentSize(NSSize(width: w, height: size.height)); web.frame = NSRect(x: 0, y: 0, width: w, height: size.height)
@@ -194,19 +289,45 @@ func tool(_ path: String, _ args: [String]) async throws {
         return jpg
     }
     /// В невидимом окне анимации стоят на месте, поэтому доводим их до конца сами.
-    private let settle = "document.getAnimations().forEach(a=>{try{a.finish()}catch{a.cancel()}});"
+    private let frozen = "document.getAnimations().forEach(a=>{const t=a.effect&&a.effect.getTiming();if(t&&t.iterations===Infinity){a.currentTime=Math.max(0,t.delay);a.pause()}else try{a.finish()}catch{a.cancel()}});"
+    private var settle = "document.getAnimations().forEach(a=>{try{a.finish()}catch{a.cancel()}});"
     private func pause(_ s: Double) async throws { try await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
-    private func js(_ code: String) async throws -> Any? { try await web.callAsyncJavaScript(code, arguments: [:], in: nil, contentWorld: .defaultClient) }
+    /// Страница может занять процессор надолго, поэтому у каждого обращения к ней есть предел.
+    private func js(_ code: String, _ args: [String: Any] = [:], _ limit: Double = 25) async throws -> Any? {
+        final class Once { var k: CheckedContinuation<Any?, Error>?; init(_ k: CheckedContinuation<Any?, Error>) { self.k = k }; func done(_ r: Result<Any?, Error>) { let q = k; k = nil; q?.resume(with: r) } }
+        return try await withCheckedThrowingContinuation { (k: CheckedContinuation<Any?, Error>) in
+            let once = Once(k)
+            web.callAsyncJavaScript(code, arguments: args, in: nil, in: .defaultClient) { r in once.done(r.map { $0 as Any? }) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + limit) { once.done(.failure(Fail("страница не отвечает"))) }
+        }
+    }
     private func pageHeight() async throws -> Double {
         (try await js("return Math.max(document.documentElement.scrollHeight,document.body.scrollHeight)") as? NSNumber)?.doubleValue ?? 900
     }
-    private func finish(_ e: Error?) {
-        let w = wait; wait = nil
-        if let e { w?.resume(throwing: e) } else { w?.resume() }
+    private func no(_ e: Error) {
+        let n = e as NSError; if n.code == NSURLErrorCancelled || n.domain == "WebKitErrorDomain" && n.code == 102 { return }
+        switch n.code {
+        case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: failed = Fail("такого адреса нет, проверьте буквы")
+        case NSURLErrorNotConnectedToInternet: failed = Fail("нет интернета")
+        case NSURLErrorTimedOut, NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost: failed = Fail("сайт не отвечает")
+        case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorSecureConnectionFailed: failed = Fail("у сайта неисправна защита соединения")
+        default: failed = e }
     }
-    func webView(_ w: WKWebView, didFinish n: WKNavigation!) { finish(nil) }
-    func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { finish(e) }
-    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { finish(e) }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { committed = true }
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) { loaded = true }
+    func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { if !committed { no(e) } }
+    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { no(e) }
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { failed = Fail("странице не хватило памяти") }
+    func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        guard r.isForMainFrame else { return r.canShowMIMEType ? .allow : .cancel }
+        status = (r.response as? HTTPURLResponse)?.statusCode ?? 200
+        if !r.canShowMIMEType { failed = Fail("по ссылке лежит файл, а не страница"); return .cancel }
+        return .allow
+    }
+    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
+        if a.navigationType == .linkActivated, let u = httpURL(a.request.url?.absoluteString) { w.load(URLRequest(url: u)) }
+        return nil
+    }
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
         ["http", "https", "about", "data", "blob"].contains(a.request.url?.scheme?.lowercased() ?? "") ? .allow : .cancel
     }
@@ -309,13 +430,15 @@ enum Fonts {
 /// Библиотека макетов пользователя. Лежит только на этом Mac.
 enum Library {
     static let dir = support.appendingPathComponent("library")
+    /// Примеры, которые идут вместе с программой. Их имена начинаются с ex-, файлы лежат внутри программы.
+    static let own = Bundle.main.resourceURL!.appendingPathComponent("examples")
     static func run(_ b: [String: Any]) throws -> Any? {
         let fm = FileManager.default, id = b["id"] as? String ?? "", ok = id.range(of: "^[a-z0-9-]{1,60}$", options: .regularExpression) != nil
         func file(_ ext: String) throws -> URL { guard ok else { throw Fail("неверное имя макета") }; return dir.appendingPathComponent(id + ext) }
         switch b["op"] as? String ?? "" {
         case "list":
-            return (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil))?.filter { $0.pathExtension == "card" }.sorted { $0.path < $1.path }.compactMap { try? String(contentsOf: $0, encoding: .utf8) } ?? []
-        case "get": return try String(contentsOf: file(".site"), encoding: .utf8)
+            return [dir, own].flatMap { (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }.filter { $0.pathExtension == "card" }.sorted { $0.path < $1.path }.compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+        case "get": return try String(contentsOf: id.hasPrefix("ex-") && ok ? own.appendingPathComponent(id + ".site") : file(".site"), encoding: .utf8)
         case "put":
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             try (b["site"] as? String ?? "").write(to: file(".site"), atomically: true, encoding: .utf8)
@@ -333,6 +456,94 @@ enum Library {
     }
 }
 
+/// Папка пользователя: что в неё положили, то программа находит сама. Дальше этой папки не заглядываем.
+@MainActor final class Folder {
+    static let parts = ["Макеты", "Картинки и SVG", "Стили CSS", "Шрифты"]
+    static let kinds: [String: String] = ["txt": "links", "md": "links", "sitebuilder": "project", "css": "css", "svg": "svg", "png": "photo", "jpg": "photo", "jpeg": "photo", "webp": "photo", "heic": "photo", "ttf": "font", "otf": "font", "woff": "font", "woff2": "font"]
+    static let settings = support.appendingPathComponent("settings.json")
+    var changed: () -> Void = {}
+    private var stream: FSEventStreamRef?
+    private(set) var root: URL
+
+    init() {
+        #if SELFTEST
+        root = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("Сборщик сайтов")
+        #else
+        root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Сборщик сайтов")
+        if let d = try? Data(contentsOf: Self.settings), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let p = o["folder"] as? String, !p.isEmpty { root = URL(fileURLWithPath: p) }
+        #endif
+    }
+    func run(_ b: [String: Any]) async throws -> Any? {
+        let fm = FileManager.default
+        switch b["op"] as? String ?? "" {
+        case "settings": return try? String(contentsOf: Self.settings, encoding: .utf8)
+        case "save":
+            var o = (try? JSONSerialization.jsonObject(with: Data((b["text"] as? String ?? "{}").utf8)) as? [String: Any]) ?? [:]
+            o["folder"] = root.path
+            try fm.createDirectory(at: support, withIntermediateDirectories: true)
+            try JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys]).write(to: Self.settings, options: .atomic)
+        case "make": try make(); watch()
+        case "open": try make(); watch(); NSWorkspace.shared.open(root)
+        case "choose":
+            let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; p.prompt = "Выбрать"
+            guard await p.begin() == .OK, let u = p.url else { return nil }
+            root = u; try make(); watch(); return u.path
+        case "scan": return ["path": root.path, "ready": fm.fileExists(atPath: root.path), "files": scan()] as [String: Any]
+        case "read":
+            guard let r = b["path"] as? String, let u = inside(r) else { throw Fail("файл вне папки") }
+            let d = try Data(contentsOf: u); guard d.count < 40_000_000 else { throw Fail("файл больше 40 МБ") }
+            return d.base64EncodedString()
+        default: throw Fail("неизвестная команда папки")
+        }
+        return nil
+    }
+    private func make() throws {
+        for p in Self.parts { try FileManager.default.createDirectory(at: root.appendingPathComponent(p), withIntermediateDirectories: true) }
+        let note = root.appendingPathComponent("Что сюда класть.txt")
+        if !FileManager.default.fileExists(atPath: note.path) { try """
+        Программа сама находит всё, что лежит в этих папках.
+
+        Макеты: текстовый файл со ссылками на Adobe XD, по одной в строке: Simple - Название (ссылка). Или сохранённый проект .sitebuilder.
+        Картинки и SVG: файл со словом logo в имени станет логотипом. Значок lunch-menu.svg встанет к ссылке Lunch Menu. Фото с hero в имени пойдёт на первый экран.
+        Стили CSS: цвета из :root, классы .btn и .card, анимации @keyframes.
+        Шрифты: файлы ttf, otf, woff, woff2. Ссылку Adobe Fonts или Google Fonts можно положить сюда текстовым файлом.
+        """.write(to: note, atomically: true, encoding: .utf8) }
+    }
+    private func inside(_ r: String) -> URL? {
+        let u = root.appendingPathComponent(r).resolvingSymlinksInPath().standardizedFileURL, base = root.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        return u.path.hasPrefix(base) ? u : nil
+    }
+    private func scan() -> [[String: Any]] {
+        guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+        var out: [[String: Any]] = []
+        for case let u as URL in e {
+            if e.level > 4 { e.skipDescendants(); continue }
+            guard let k = Self.kinds[u.pathExtension.lowercased()], u.lastPathComponent != "Что сюда класть.txt", let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]), v.isRegularFile == true else { continue }
+            let path = u.pathComponents.suffix(e.level).joined(separator: "/") // так имя верно и для папки-ссылки
+            var o: [String: Any] = ["path": path, "name": u.lastPathComponent, "kind": k, "size": v.fileSize ?? 0, "time": Int(v.contentModificationDate?.timeIntervalSince1970 ?? 0)]
+            if k == "font", let d = (CTFontManagerCreateFontDescriptorsFromURL(u as CFURL) as? [CTFontDescriptor])?.first {
+                o["family"] = CTFontDescriptorCopyAttribute(d, kCTFontFamilyNameAttribute) as? String
+                let t = CTFontDescriptorCopyAttribute(d, kCTFontTraitsAttribute) as? [CFString: Any], f = CTFontCreateWithFontDescriptor(d, 12, nil)
+                o["italic"] = CTFontGetSymbolicTraits(f).contains(.traitItalic)
+                if let os2 = CTFontCopyTable(f, CTFontTableTag(kCTFontTableOS2), []) as Data?, os2.count > 6 { o["weight"] = Int(os2[4]) << 8 | Int(os2[5]) } else if let w = t?[kCTFontWeightTrait] as? Double { o["weight"] = w > 0.5 ? 800 : w > 0.3 ? 700 : w > 0.2 ? 600 : w < -0.3 ? 300 : 400 }
+                if let v = CTFontCopyVariationAxes(f) as? [[CFString: Any]], let w = v.first(where: { ($0[kCTFontVariationAxisIdentifierKey] as? Int) == 0x77676874 }), let a = w[kCTFontVariationAxisMinimumValueKey] as? Double, let z = w[kCTFontVariationAxisMaximumValueKey] as? Double { o["range"] = "\(Int(a)) \(Int(z))" }
+            }
+            out.append(o); if out.count >= 600 { break }
+        }
+        return out.sorted { ($0["path"] as! String) < ($1["path"] as! String) }
+    }
+    func watch() {
+        if let s = stream { FSEventStreamStop(s); FSEventStreamInvalidate(s); FSEventStreamRelease(s); stream = nil }
+        guard FileManager.default.fileExists(atPath: root.path) else { return }
+        var c = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        stream = FSEventStreamCreate(nil, { _, info, _, _, _, _ in
+            guard let info else { return }; let me = Unmanaged<Folder>.fromOpaque(info).takeUnretainedValue()
+            MainActor.assumeIsolated { me.changed() }
+        }, &c, [root.path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1.0, FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone))
+        if let s = stream { FSEventStreamSetDispatchQueue(s, .main); FSEventStreamStart(s) }
+    }
+}
+
 /// Снимает готовый сайт на трёх ширинах: страницу целиком и каждый блок отдельно.
 @MainActor final class Shots: NSObject, WKNavigationDelegate {
     private var wait: CheckedContinuation<Void, Error>?, root: URL!
@@ -346,6 +557,8 @@ enum Library {
         let c = WKWebViewConfiguration()
         c.websiteDataStore = .nonPersistent()
         c.mediaTypesRequiringUserActionForPlayback = .all
+        // Снимок неподвижен: счётчики, слайды и закреплённая шапка стоят на своих местах.
+        c.userContentController.addUserScript(WKUserScript(source: "document.documentElement.dataset.still='1'", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: 900), configuration: c)
         web.navigationDelegate = self
         let window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: width, height: 900), styleMask: .borderless, backing: .buffered, defer: false)
@@ -358,7 +571,7 @@ enum Library {
         try await withCheckedThrowingContinuation { (k: CheckedContinuation<Void, Error>) in wait = k; web.loadFileURL(root.appendingPathComponent("index.html"), allowingReadAccessTo: root) }
         func js(_ code: String) async throws -> Any? { try await web.callAsyncJavaScript(code, arguments: [:], in: nil, contentWorld: .defaultClient) }
         // Анимации доводим до конца: на снимке должен быть готовый вид.
-        let still = "document.querySelectorAll('.e').forEach(e=>e.classList.add('on'));document.getAnimations().forEach(a=>{try{a.finish()}catch{a.cancel()}});"
+        let still = "document.querySelectorAll('.e').forEach(e=>e.classList.add('on'));document.getAnimations().forEach(a=>{const t=a.effect&&a.effect.getTiming();if(t&&t.iterations===Infinity){a.currentTime=Math.max(0,t.delay);a.pause()}else try{a.finish()}catch{a.cancel()}});"
         _ = try await js("await document.fonts.ready;await Promise.all([...document.images].map(i=>{i.loading='eager';i.decoding='sync';return i.decode().catch(()=>0)}));\(still)return 1")
         let list = try await js("return [...document.querySelectorAll('.s')].map(s=>{const r=s.getBoundingClientRect();return [r.top+scrollY,r.height]})") as? [[Double]] ?? []
         let total = list.map { $0[0] + $0[1] }.max() ?? 0
@@ -411,7 +624,7 @@ enum Library {
 @MainActor final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, NSWindowDelegate {
     var window: NSWindow!, web: WKWebView!
     var current: URL?, pending: URL?, ready = false, quitting = false, restart = false
-    let updater = Updater()
+    let updater = Updater(), folder = Folder()
     let editor = Bundle.main.resourceURL!.appendingPathComponent("editor")
     let autosave: URL = {
         #if SELFTEST
@@ -526,6 +739,8 @@ enum Library {
             if let p = UserDefaults.standard.string(forKey: "current"), FileManager.default.fileExists(atPath: p) { setCurrent(URL(fileURLWithPath: p)) }
             return try? String(contentsOf: autosave, encoding: .utf8)
         case "loaded":
+            folder.changed = { [weak self] in self?.send("folder") }
+            folder.watch()
             Task { // сначала рассказать об обновлении, потом искать следующее
                 if let u = UserDefaults.standard.dictionary(forKey: "updated") { UserDefaults.standard.removeObject(forKey: "updated"); send("updated", u) }
                 await update()
@@ -566,10 +781,11 @@ enum Library {
             return ["name": u.lastPathComponent, "first": first] as [String: Any]
         case "capture":
             guard let u = webURL(b["url"]) else { throw Fail("неверный адрес") }
-            return try await Capture().run(u)
+            return try await Capture().run(u, show: b["show"] as? Bool ?? false)
         case "xd": return try await XD.load(b["url"] as? String ?? "")
         case "font": return try await Fonts.load(b["family"] as? String ?? "", b["weight"] as? Int ?? 400, b["italic"] as? Bool ?? false)
         case "library": return try Library.run(b)
+        case "folder": return try await folder.run(b)
         case "fetch": return await fetch(b["urls"] as? [String] ?? [], referer: b["referer"] as? String)
         default: throw Fail("неизвестная команда")
         }
@@ -621,6 +837,11 @@ enum Library {
         try await tool("/usr/bin/ditto", ["-c", "-k", "--norsrc", "--keepParent", root.path, out.path])
         if fm.fileExists(atPath: zip.path) { _ = try fm.replaceItemAt(zip, withItemAt: out) } else { try fm.moveItem(at: out, to: zip) }
     }
+    nonisolated func kind(_ m: String?, _ url: String) -> String? {
+        let ext = (url.split(separator: "?").first.map(String.init) ?? url as String).lowercased().split(separator: ".").last.map(String.init) ?? ""
+        if let m, m.hasPrefix("image/") || m.hasPrefix("font/") || m.hasPrefix("video/") { return m }
+        return ["woff2": "font/woff2", "woff": "font/woff", "ttf": "font/ttf", "otf": "font/otf", "svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "avif": "image/avif"][ext]
+    }
     func fetch(_ urls: [String], referer: String?) async -> [String: Any] {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 20
@@ -629,11 +850,11 @@ enum Library {
         await withTaskGroup(of: (String, String, Data)?.self) { g in
             for v in urls.prefix(120) {
                 let inline = v.hasPrefix("data:image/")
-                guard let u = inline ? URL(string: v) : webURL(v) else { continue }
+                guard let u = inline ? URL(string: v) : webURL(v).map(secure) else { continue }
                 g.addTask {
                     var r = URLRequest(url: u)
                     if let referer, !inline { r.setValue(referer, forHTTPHeaderField: "Referer") }
-                    guard let (d, resp) = try? await s.data(for: r), d.count < 15_000_000, let m = resp.mimeType, m.hasPrefix("image/"),
+                    guard let (d, resp) = try? await s.data(for: r), d.count < 15_000_000, let m = self.kind(resp.mimeType, v),
                           (resp as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
                     return (v, m, d)
                 }

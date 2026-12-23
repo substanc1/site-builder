@@ -24,6 +24,10 @@ build/tmp/icon build/tmp/icon.iconset
 iconutil -c icns build/tmp/icon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 cp -R editor "$APP/Contents/Resources/"
 cp native/extract.js "$APP/Contents/Resources/"
+# Макеты-примеры лежат в репозитории зашифрованными, ключ тот же.
+mkdir -p "$APP/Contents/Resources/examples"
+if [ -f examples.bin ]; then /usr/bin/openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:BUILD_KEY -in examples.bin | tar -xzf - -C "$APP/Contents/Resources/examples"; fi
+[ "$(ls "$APP/Contents/Resources/examples" | grep -c '\.card$')" -ge 5 ] || { echo "Нет макетов-примеров"; exit 1; }
 cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -26,7 +26,7 @@ const MakeUI = (() => {
   }
   function result() {
     const p = S.p, from = new Set(p.sections.map(s => s.src.id));
-    return `<section class="res"><div class="res-w"><aside class="res-l"><header><h2>Сайт собран</h2><p class="mk-note" style="margin-top:4px">${p.style} · ${from.size > 1 ? `блоки из ${some(from.size, 'макета', 'макетов', 'макетов')}` : esc(cardName(Make.cardOf(p.skeleton)))} · вариант ${S.n}</p></header>
+    return `<section class="res"><div class="res-w"><aside class="res-l"><header><h2>Сайт собран</h2><p class="mk-note" style="margin-top:4px">${p.style} · ${from.size > 1 ? `блоки из ${some(from.size, 'макета', 'макетов', 'макетов')}` : esc(cardName(Make.cardOf(p.skeleton)))} · вариант ${S.n}${S.did ? `<br>${esc(S.did)}` : ''}</p></header>
       <ol class="blocks" id="mkblocks">${p.sections.map((s, i) => { const o = Make.options(p, s), on = S.open === i; return `<li><div class="blk${on ? ' on' : ''}"><i>${i + 1}</i><span><b>${esc(s.name)}</b><small>${esc(cardName(Make.cardOf(s.src.id)))}</small></span>${o.length > 1 ? `<button data-swap="${i}" aria-expanded="${on}">${icon('swap')}<span>Заменить</span></button>` : ''}</div>${on ? `<div class="alts"><p>Тот же блок из других макетов ${p.style}. Шрифт и цвета подстроятся.</p><div>${o.map(q => `<button class="alt${q.c.id === s.src.id && q.b.i === s.src.i ? ' on' : ''}" data-alt="${q.c.id}:${q.b.i}" title="${esc(q.c.name)}">${crop(q.c, q.b)}${esc(q.c.name)}</button>`).join('')}</div></div>` : ''}</li>`; }).join('')}</ol>
       <div class="res-f"><button class="primary" data-mk="edit">${icon('edit')}<span>Открыть в редакторе</span></button><div class="mk-row"><button class="grow" data-mk="setup"><span>Настройки</span></button><button class="grow" data-mk="again">${icon('rotate')}<span>Другой вариант</span></button></div></div></aside>
       <div class="res-r"><div class="res-bar"><div class="seg" role="group" aria-label="Устройство">${[['all', 'Все сразу'], ...Object.entries(VIEWS)].map(([v, l]) => `<button data-dev="${v}" class="${S.dev === v ? 'on' : ''}">${l}</button>`).join('')}</div><span class="grow"></span><p>Сайт откроется для правки, когда нажмёте «Открыть в редакторе»</p></div><div class="devs" id="mkdevs"></div></div></div></section>`;
@@ -53,15 +53,17 @@ const MakeUI = (() => {
   }
   function kitIcons() { const seen = new Set(), out = []; for (const c of of(S.style)) for (const q of c.icons) { if (seen.has(q.d)) continue; seen.add(q.d); out.push(q); } return out; }
   const progress = () => { const n = S.list.length, ok = S.list.filter(l => l.st === 'ok').length, er = S.list.filter(l => l.st === 'err').length; return `<div class="mk-card imp"><div class="imp-h"><b>${S.busy ? 'Добавляю макеты' : 'Макеты добавлены'}</b><div class="bar"><i style="width:${n ? (ok + er) / n * 100 : 0}%"></i></div><span>${ok} из ${n}${er ? ` · с ошибкой ${er}` : ''}</span>${S.busy ? '<button data-mk="halt">Остановить</button>' : er ? '<button data-mk="retry">Повторить ошибки</button>' : '<button data-mk="hidelist">Скрыть</button>'}</div><ul class="imp-l">${S.list.map(l => `<li class="${l.st || 'wait'}"><i></i><b>${esc((l.style || 'Simple') + ' · ' + (l.name || 'без названия'))}</b><small>${esc(l.msg || (l.st === 'run' ? 'скачиваю' : 'ждёт'))}</small></li>`).join('')}</ul></div>`; };
+  // Макеты, разобранные прежними версиями: ссылка известна из номера.
+  const old = () => Make.every.filter(c => !c.demo && (c.v || 1) < 2 && /^xd-[0-9a-f]{8}-[0-9a-f-]{20,}$/.test(c.id)), relink = c => ({ id: c.id.slice(3), url: 'https://xd.adobe.com/view/' + c.id.slice(3) + '/', name: c.name, style: c.style });
   function library() {
     if (!Make.cards.length && !S.list.length) return `<section class="mk-in"><h2 class="mk-h">Стиль <span>Появятся, когда в библиотеке будут макеты</span></h2><div class="styles">${styles(true, '')}</div><div class="mk-empty"><h2>В библиотеке пока нет макетов</h2><p>Вставьте сообщение со ссылками на макеты Adobe XD. Программа скачает их на этот компьютер и разберёт на блоки, цвета, шрифты и иконки.</p>${paste()}</div></section>`;
-    return `<section class="mk-in">${S.list.length ? progress() : ''}<div class="lib-bar"><div class="seg" role="group" aria-label="Стиль"><button data-f="" class="${S.f ? '' : 'on'}">Все<small>${Make.cards.length}</small></button>${Object.entries(KEYS).map(([k, n]) => `<button data-f="${k}" class="${S.f === k ? 'on' : ''}">${n}<small>${of(k).length}</small></button>`).join('')}</div><span class="grow"></span><button data-mk="paste">${icon('plus')}<span>Добавить макеты</span></button></div>
-      ${S.paste ? `<div class="mk-card imp"><h2 class="mk-h">Добавить макеты</h2>${paste()}</div>` : ''}<div class="lib2">${Make.cards.filter(c => !S.f || c.style === KEYS[S.f]).map(c => `<div class="des"><button data-open="${c.id}" title="Собрать сайт по этому макету"><img loading="lazy" alt="" src="data:image/jpeg;base64,${c.thumb}"></button><div class="des-t"><span>${esc(c.name)}</span><small>${c.style}</small></div><div class="des-d">${some(c.blocks.length, 'блок', 'блока', 'блоков')}, 3 экрана<button data-kill="${c.id}" title="Убрать из библиотеки" aria-label="Убрать из библиотеки">×</button></div></div>`).join('')}</div></section>`;
+    return `<section class="mk-in">${S.list.length ? progress() : ''}${!S.busy && old().length ? `<div class="mk-card imp"><h2 class="mk-h">Обновите макеты <span>${some(old().length, 'макет скачан', 'макета скачаны', 'макетов скачаны')} прежней версией программы</span></h2><p>Скачаю их заново по тем же ссылкам. Появятся карусели, вкладки, наведение, градиенты и точные шрифты. Готовые сайты не изменятся.</p><p><button class="primary" data-mk="renew">Обновить макеты</button></p></div>` : ''}<div class="lib-bar"><div class="seg" role="group" aria-label="Стиль"><button data-f="" class="${S.f ? '' : 'on'}">Все<small>${Make.cards.length}</small></button>${Object.entries(KEYS).map(([k, n]) => `<button data-f="${k}" class="${S.f === k ? 'on' : ''}">${n}<small>${of(k).length}</small></button>`).join('')}</div><span class="grow"></span><button data-mk="paste">${icon('plus')}<span>Добавить макеты</span></button></div>
+      ${S.paste ? `<div class="mk-card imp"><h2 class="mk-h">Добавить макеты</h2>${paste()}</div>` : ''}<div class="lib2">${Make.cards.filter(c => !S.f || c.style === KEYS[S.f]).map(c => `<div class="des"><button data-open="${c.id}" title="Собрать сайт по этому макету"><img loading="lazy" alt="" src="data:image/jpeg;base64,${c.thumb}"></button><div class="des-t"><span>${esc(c.name)}</span><small>${c.style}</small></div><div class="des-d">${c.demo ? '<em>пример</em>' : ''}${some(c.blocks.length, 'блок', 'блока', 'блоков')}, 3 экрана${c.demo ? '' : `<button data-kill="${c.id}" title="Убрать из библиотеки" aria-label="Убрать из библиотеки">×</button>`}</div></div>`).join('')}</div></section>`;
   }
-  const VIEWSET = { ready: setup, kits, library, result };
+  const VIEWSET = { ready: setup, kits, library, result, mine: () => Mine.screen() };
   function draw() {
-    if (box.hidden) return; const v = S.view, tab = v === 'kits' ? 'kits' : v === 'library' ? 'library' : 'ready', b = el('#mkbody'), top = b?.scrollTop || 0, was = b?.dataset.v; box.dataset.state = v;
-    box.innerHTML = `<header id="mktop"><h1>Собрать сайт</h1><div class="seg" role="tablist">${[['ready', 'Сборка'], ['kits', 'Наборы стилей'], ['library', 'Библиотека макетов']].map(([k, t]) => `<button role="tab" data-go="${k}" class="${k === tab ? 'on' : ''}" aria-selected="${k === tab}">${t}${k === 'library' ? `<small>${Make.cards.length}</small>` : ''}</button>`).join('')}</div><span class="grow"></span><button data-mk="close">Закрыть</button></header>
+    if (box.hidden) return; const v = S.view, tab = ['kits', 'library', 'mine'].includes(v) ? v : 'ready', b = el('#mkbody'), top = b?.scrollTop || 0, was = b?.dataset.v; box.dataset.state = v;
+    box.innerHTML = `<header id="mktop"><h1>Собрать сайт</h1><div class="seg" role="tablist">${[['ready', 'Сборка'], ['kits', 'Наборы стилей'], ['library', 'Библиотека макетов'], ['mine', 'Моя папка']].map(([k, t]) => `<button role="tab" data-go="${k}" class="${k === tab ? 'on' : ''}" aria-selected="${k === tab}">${t}${k === 'library' ? `<small>${Make.cards.length}</small>` : ''}</button>`).join('')}</div><span class="grow"></span><button data-mk="close">Закрыть</button></header>
       <div id="mkbody" data-v="${v}">${VIEWSET[v]()}</div>${v === 'ready' ? `<footer id="mkgo"><div class="go"><p><b>${KEYS[S.style]}</b> · ${some(of(S.style).length, 'макет', 'макета', 'макетов')} · ${S.mode === 'mix' ? 'блоки из разных макетов' : 'по одному макету'}</p><button class="primary" data-mk="build" ${S.busyBuild ? 'disabled' : ''}>${icon('play')}<span>${S.busyBuild ? 'Собираю…' : 'Собрать сайт'}</span></button></div></footer>` : ''}`;
     if (was === v) el('#mkbody').scrollTop = top; if (v === 'result') frames(); if (v === 'kits') fonts();
   }
@@ -72,7 +74,7 @@ const MakeUI = (() => {
   function close() { box.hidden = true; box.innerHTML = ''; shot = ''; render(); }
   async function build() {
     if (S.busyBuild) return; const id = ++run; S.busyBuild = true; const from = S.view; if (from !== 'result') draw(); else box.classList.add('wait');
-    try { const p = await Make.build(KEYS[S.style], { mode: S.mode, design: S.design || undefined, avoid: S.p?.skeleton }); if (id !== run) return; S.p = Make.clean(p); S.n = from === 'result' ? S.n + 1 : 1; S.open = -1; S.view = 'result'; shot = ''; }
+    try { const p = await Make.build(KEYS[S.style], { mode: S.mode, design: S.design || undefined, avoid: S.p?.skeleton, motion: Mine.S.on.motion }); if (id !== run) return; S.did = Mine.told(await Mine.dress(p)); S.p = Make.clean(p); S.n = from === 'result' ? S.n + 1 : 1; S.open = -1; S.view = 'result'; shot = ''; }
     catch (e) { toast('Не получилось собрать: ' + (e.message || e), 6000); }
     finally { S.busyBuild = false; box.classList.remove('wait'); draw(); }
   }
@@ -80,9 +82,9 @@ const MakeUI = (() => {
     const go = () => { const p = S.p; S.p = null; close(); load(p); autosave(); toast('Сайт открыт. Можно двигать, менять и сохранять в ZIP.', 5000); };
     P.sections.length && !isSaved() ? ask('Открыть собранный сайт?', '<p>Текущий проект закроется, несохранённые изменения в нём пропадут.</p>', 'Открыть', go) : go();
   }
-  async function importList(list) {
+  async function importList(list, quiet) {
     if (!list.length) return toast('Ссылок на макеты не видно. Нужны адреса вида https://xd.adobe.com/view/…', 5000);
-    S.list = list; S.busy = true; S.paste = false; S.view = 'library'; draw(); let t = 0;
+    S.list = list; S.busy = true; S.paste = false; if (!quiet) S.view = 'library'; draw(); let t = 0;
     await Make.add(list, (i, st, msg) => { list[i].st = st; list[i].msg = msg; clearTimeout(t); t = setTimeout(draw, 120); }); clearTimeout(t); S.busy = false; draw(); panel();
   }
   const say = t => { S.last = t; commit(); draw(); };
@@ -95,13 +97,13 @@ const MakeUI = (() => {
   };
   const ACTS = {
     close, build, edit, again: build, setup() { S.view = 'ready'; draw(); }, undo() { CMD.undo(); S.last = 'Отменено.'; draw(); }, halt() { Make.halt(); }, hidelist() { S.list = []; draw(); }, paste() { S.paste = !S.paste; draw(); el('.mklinks')?.focus(); },
-    import() { importList(XD.links(el('.mklinks').value)); }, retry() { importList(S.list.filter(l => l.st === 'err')); }, css() { pick('.css', true, async f => { await addFiles(f); draw(); }); }
+    import() { importList(XD.links(el('.mklinks').value)); }, renew() { importList(old().map(relink)); }, retry() { importList(S.list.filter(l => l.st === 'err')); }, css() { pick('.css', true, async f => { await addFiles(f); draw(); }); }
   };
   box.addEventListener('click', async ev => {
     const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
     if (d.mk) ACTS[d.mk](); else if (d.go) { S.view = d.go === 'ready' && S.p && S.view !== 'ready' ? 'result' : d.go; draw(); } else if (d.style) { S.style = d.style; S.design = ''; draw(); } else if (d.mode) { S.mode = d.mode; draw(); } else if (d.dev) { S.dev = d.dev; draw(); }
     else if (d.swap) { S.open = S.open === +d.swap ? -1 : +d.swap; const n = el('#mkblocks').scrollTop; draw(); el('#mkblocks').scrollTop = n; }
-    else if (d.alt) { const [id, i] = d.alt.split(':'), n = el('#mkblocks').scrollTop; await Make.swap(S.p, S.open, id, +i); shot = ''; draw(); el('#mkblocks').scrollTop = n; }
+    else if (d.alt) { const [id, i] = d.alt.split(':'), n = el('#mkblocks').scrollTop; await Make.swap(S.p, S.open, id, +i); await Mine.dress(S.p, S.p.sections[S.open]); shot = ''; draw(); el('#mkblocks').scrollTop = n; }
     else if (d.kit) { try { await KIT[d.kit](d.id); } catch (e) { toast('Не получилось: ' + (e.message || e)); } } else if ('f' in d) { S.f = d.f; draw(); }
     else if (d.open) { const c = Make.cardOf(d.open); S.style = KEY_OF[c.style]; S.mode = 'one'; S.design = c.id; S.view = 'ready'; build(); }
     else if (d.kill) { const c = Make.cardOf(d.kill); ask('Убрать макет из библиотеки?', `<p>«${esc(c.name)}» уйдёт в Корзину. Готовые сайты не изменятся.</p>`, 'Убрать', async () => { await call('library', { op: 'del', id: c.id }); await Make.refresh(); draw(); }); }
@@ -120,7 +122,7 @@ const MakeUI = (() => {
   $('#panel').addEventListener('change', e => { const k = e.target.dataset.ff; if (k) { F[k] = e.target.value; F.n = 12; panel(); } });
   $('#panel').addEventListener('click', async e => { const b = e.target.closest('[data-libblock],[data-more]'); if (!b) return; if ('more' in b.dataset) { F.n += 24; return panel(); } const [id, i] = b.dataset.libblock.split(':'), at = P.sections.findIndex(s => s.id === secSel); try { focusSec(await Make.insert(id, +i, at < 0 ? undefined : at + 1)); } catch (x) { toast('Блок не добавился: ' + (x.message || x)); } });
   if (native) Make.refresh().then(() => { if (tab === 'blocks') panel(); }).catch(() => { });
-  return { open, close, side, state: S, box, importList };
+  return { open, close, side, state: S, box, importList, redraw() { if (!box.hidden && !box.contains(document.activeElement?.closest?.('input[type=url],textarea'))) draw(); } };
 })();
 CMD.make = () => MakeUI.open();
 

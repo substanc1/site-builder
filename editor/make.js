@@ -2,9 +2,13 @@
 'use strict';
 const Make = (() => {
   const clone = o => JSON.parse(JSON.stringify(o)), lib = op => call('library', op), rnd = l => l[Math.floor(Math.random() * l.length)];
-  let cards = []; const cache = new Map();
-  async function refresh() { cards = (await lib({ op: 'list' })).map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(c => c?.blocks); return cards; }
-  async function site(id) { if (cache.has(id)) return cache.get(id); const p = JSON.parse(await lib({ op: 'get', id })); migrate(p); if (cache.size > 7) cache.delete(cache.keys().next().value); cache.set(id, p); return p; }
+  let cards = [], every = []; const cache = new Map();
+  // Встроенные примеры нужны, пока своих макетов в этом стиле мало. Настройка может показывать их всегда.
+  let demo = 'auto';
+  async function refresh() { every = (await lib({ op: 'list' })).map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(c => c?.blocks); const own_ = {}; for (const c of every) if (!c.demo) own_[c.style] = (own_[c.style] || 0) + 1; cards = every.filter(c => !c.demo || demo === 'always' || demo !== 'never' && (own_[c.style] || 0) < 3); return cards; }
+  // Шрифты примеров не лежат в программе: они берутся с Google Fonts при первом показе.
+  async function hydrate(p) { await Promise.all(Object.entries(p.assets).map(async ([k, a]) => { if (!a.lazy) return; const f = await XD.font(a.sub || a.family, num(a.weight, 400), a.italic).catch(() => null); if (f?.data) { a.data = f.data; delete a.lazy; } else delete p.assets[k]; })); return p; }
+  async function site(id) { if (cache.has(id)) return cache.get(id); const p = await hydrate(JSON.parse(await lib({ op: 'get', id }))); migrate(p); XD.tie(p); if (cache.size > 7) cache.delete(cache.keys().next().value); cache.set(id, p); return p; }
 
   // ——— Карточка макета ———
   // Рисунок, а не подложка или стрелка: в контуре есть кривые.
@@ -21,7 +25,7 @@ const Make = (() => {
       const a = P_asset(p, e.asset); if (a?.mime === 'image/svg+xml' && a.data.length > 420 && !/arrow|prev|next|menu/i.test(a.name) && drawn(a.data) && e.w > 13 && e.w < 150 && e.h > 13 && e.h < 150 && a.data.length < 9000 && icons.size < 40) icons.set(a.data, { n: (e.alt || a.name).slice(0, 40), w: Math.round(e.w), h: Math.round(e.h), d: a.data });
       if (e.type === 'button') { const b = { bg: hex(p, e.bg), color: hex(p, e.color), radius: e.radius || 0, rr: e.rr, bw: e.bw || 0, bc: hex(p, e.bc), shadow: e.shadow, w: e.w, h: e.h, size: e.size, weight: e.weight, font: e.font, ls: e.ls, up: e.up }; const k = [b.bg, b.color, b.radius, b.bw, b.bc].join(); btn.has(k) || btn.size > 3 || btn.set(k, b); }
     }
-    return { v: 1, id, name: p.name, style, H: y, thumb, blocks, theme: p.theme, head: p.head, font: p.font, icons: [...icons.values()], btn: [...btn.values()] };
+    return { v: 2, id, name: p.name, style, H: y, thumb, blocks, theme: p.theme, head: p.head, font: p.font, icons: [...icons.values()], btn: [...btn.values()] };
   }
   const P_asset = (p, id) => p.assets[id], hex = (p, c) => c && c[0] === '@' ? p.theme[c.slice(1)] || '#000000' : c || '';
 
@@ -46,10 +50,17 @@ const Make = (() => {
   function refont(e, src, dst, weights) {
     if (!e.text) return; const head = e.font === src.head.font && (e.size > 21 || !!src.head.font && src.head.font !== src.font), was = wide(e), on = DEV.map(v => [v, v === 'd' ? e : e.o?.[v]]).filter(q => q[1]?.w && (q[1].size || q[0] === 'd')), rows = o => { const q = { ...e, ...o }; return Math.max(1, Math.round(textHeight(q, q) / (q.size * num(q.lh, 1.4)))); }, had = on.map(q => rows(q[1])), t = head ? dst.head : { font: dst.font };
     const W = weights[t.font] || [400], want = head ? t.weight : num(e.weight, 400); e.font = t.font; e.weight = W.reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a);
-    if (head) { t.it ? e.it = 1 : delete e.it; t.up ? e.up = 1 : delete e.up; t.fo ? e.fo = t.fo : delete e.fo; } else { delete e.it; delete e.up; delete e.fo; }
+    if (head) { t.it ? e.it = 1 : delete e.it; t.up ? e.up = 1 : delete e.up; } else { delete e.it; delete e.up; } delete e.fo; for (const q of Array.isArray(e.rt) ? e.rt : []) { delete q.weight; delete q.font; }
     const k = clamp(was / wide(e), .72, 1.12), z = o => { if (o.size) o.size = r1(o.size * k); }; z(e); for (const v of DEV) if (e.o?.[v]) { z(e.o[v]); delete e.o[v].font; delete e.o[v].weight; if (e.o[v].lh) e.o[v].lh = r1(e.o[v].lh / k * 100) / 100; } if (e.lh) e.lh = Math.round(e.lh / k * 1000) / 1000;
     // Строк не должно стать больше, а слово не должно вылезти за рамку ни на одном устройстве.
-    on.forEach(([, o], i) => { const long = () => { const q = { ...e, ...o }; return had[i] === 1 ? wide(q) : wide({ ...q, text: q.text.split(/\s+/).join('\n') }); }; for (let j = 0; j < 14 && (rows(o) > had[i] || long() > o.w + 2); j++) o.size = r1(o.size * .97); });
+    on.forEach(([, o], i) => { const long = () => { const q = { ...e, ...o }; return had[i] === 1 ? wide(q) : wide({ ...q, text: q.text.split(/\s+/).join('\n') }); }; for (let j = 0; j < 14 && (rows(o) > had[i] || long() > o.w - .5); j++) o.size = r1(o.size * .97); });
+  }
+  // Другие цвета для всего собранного сайта: переменные меняются сами, остальные оттенки сдвигаем вслед за ними.
+  function recolor(p, to) {
+    const m = mapper(p.theme, to), paint = o => { for (const k of ['color', 'bg', 'bc', 'shadow', 'flt', 'gt']) if (o[k]) o[k] = m.css(o[k]); };
+    for (const a of Object.values(p.assets)) if (a.mime === 'image/svg+xml' && !/logo/i.test(a.name)) try { const t = decodeURIComponent(escape(atob(a.data))), n = m.svg(t); if (n !== t) a.data = btoa(unescape(encodeURIComponent(n))); } catch { }
+    for (const s of p.sections) { for (const o of [s, ...DEV.map(v => s.o?.[v]).filter(Boolean)]) { paint(o); if (o.menu?.ink) o.menu.ink = m.css(o.menu.ink); if (o.menu?.bg) o.menu.bg = m.css(o.menu.bg); } for (const e of s.els) for (const o of [e, e.hv, ...(Array.isArray(e.rt) ? e.rt : []), ...DEV.map(v => e.o?.[v])]) if (o) paint(o); }
+    p.theme = to; for (const s of p.sections) legible(s, to, p.assets); return p;
   }
   // Текст на новом фоне должен читаться.
   function legible(s, theme, assets) {
@@ -73,25 +84,48 @@ const Make = (() => {
   }
 
   // Блок из макета src становится частью сайта dst: новые имена, свои файлы, цвета и шрифты основного макета.
-  function take(src, i, dst, same) {
+  // На время переноса текущим считаем новый сайт: иначе строки мерились бы без его шрифтов.
+  function take(src, i, dst, same) { const was = P; P = { ...dst, assets: { ...src.assets, ...dst.assets }, fontNames: { ...src.fontNames, ...dst.fontNames } }; try { return move(src, i, dst, same); } finally { P = was; } }
+  function move(src, i, dst, same) {
     const s = clone(src.sections[i]), ids = {}, m = same ? null : mapper(src.theme, dst.theme), weights = {};
-    for (const a of Object.values(dst.assets)) if (a.kind === 'font') (weights[a.family] ||= []).push(num(a.weight, 400));
+    for (const a of Object.values(dst.assets)) if (a.kind === 'font') (weights[a.of || a.family] ||= []).push(num(a.weight, 400));
     const asset = id => { if (!id || !src.assets[id]) return undefined; if (!ids[id]) { const a = { ...src.assets[id] }; if (m && a.mime === 'image/svg+xml') try { const t = decodeURIComponent(escape(atob(a.data))), n = m.svg(t); if (n !== t) a.data = btoa(unescape(encodeURIComponent(n))); } catch { } const key = Object.keys(dst.assets).find(k => dst.assets[k].data === a.data); ids[id] = key || uid(); dst.assets[ids[id]] ||= a; } return ids[id]; };
-    const paint = o => { if (m) for (const k of ['color', 'bg', 'bc', 'shadow']) if (o[k]) o[k] = m.css(o[k]); if (o.asset) o.asset = asset(o.asset); };
+    const paint = o => { if (m) for (const q of [o, o.hv, ...(Array.isArray(o.rt) ? o.rt : [])]) if (q) for (const k of ['color', 'bg', 'bc', 'shadow', 'flt', 'gt']) if (q[k]) q[k] = m.css(q[k]); if (o.asset) o.asset = asset(o.asset); if (o.slides) o.slides = o.slides.map(asset).filter(Boolean); };
     s.id = uid(); s.src = { id: src.id, i }; paint(s); for (const v of DEV) if (s.o?.[v]) { paint(s.o[v]); if (m && s.o[v].menu) for (const k of ['ink', 'bg']) if (s.o[v].menu[k]) s.o[v].menu[k] = m.css(s.o[v].menu[k]); if (!same && s.o[v].bg === 'transparent') s.o[v].bg = '@bg'; }
     if (!same && s.bg === 'transparent') s.bg = '@bg';
     for (const e of s.els) { e.id = uid(); paint(e); for (const v of DEV) if (e.o?.[v]) paint(e.o[v]); if (m) refont(e, src, dst, weights); }
     if (m) legible(s, dst.theme, dst.assets); return s;
   }
 
+  // ——— Движение ———
+  // В макетах движения нет, поэтому его задаёт стиль. Всё, что поставлено здесь, помечено am и снимается одним нажатием.
+  const MOTION = { Simple: { an: 'fade', ad: .8, hv: 'light' }, Traditional: { an: 'fade', ad: 1.1, hv: 'light' }, Contemporary: { an: 'rise', ad: .8, hv: 'lift' }, Spirited: { an: 'side', ad: .7, hv: 'lift' }, Playful: { an: 'zoom', ad: .7, ae: 'cubic-bezier(.3,1.6,.5,1)', hv: 'zoom' } };
+  function still(p) { for (const e of p.sections.flatMap(s => s.els)) if (e.am) { if (e.am & 1) for (const o of [e, ...DEV.map(v => e.o?.[v] || {})]) for (const k of ['an', 'at', 'ad', 'ae', 'adl', 'ao']) delete o[k]; if (e.am & 2) delete e.hv; delete e.am; } p.motion = 'off'; return p; }
+  function alive(p, level = 'style') {
+    still(p); if (level === 'off') return p; p.motion = level; const M = level === 'calm' ? { an: 'fade', ad: .8, hv: 'light' } : MOTION[p.style] || MOTION.Contemporary;
+    p.sections.forEach((s, si) => {
+      const first = si === 0, big = e => e.type !== 'text' && e.w > PAGE.d * .8, head = e => e.part === 'header' || e.fix || e.ctl || first && e.y < 130 || s.roles?.includes('header') && !s.roles.includes('hero');
+      const unit = e => e.cd && !/^(navigation-item|tabs?)$/.test(e.cd[0]) ? e.cd[0] + ':' + e.cd[1] : '', boxes = {};
+      for (const e of s.els) if (unit(e) && shown(e, 'd')) { const b = boxes[unit(e)] ||= [1e9, 1e9, -1e9, -1e9]; b[0] = Math.min(b[0], e.x); b[1] = Math.min(b[1], e.y); b[2] = Math.max(b[2], e.x + e.w); b[3] = Math.max(b[3], e.y + e.h); }
+      for (const e of s.els) {
+        if (!e.hv && (e.type === 'button' || e.type === 'image' && e.cd && e.hg && !/svg/.test(p.assets[e.asset]?.mime || ''))) { e.hv = e.type === 'button' ? { ...MOVE[M.hv] } : { tf: 'scale(1.06)' }; e.am = (e.am || 0) | 2; }
+        if (e.nw > 2) { e.an = 'ticker'; e.at = 'loop'; e.ad = 12; e.ae = 'linear'; e.am = (e.am || 0) | 1; continue; }
+        if (e.an || head(e) || big(e) || e.rot || e.mix || e.type === 'image' && !e.cd && e.w * e.h > PAGE.d * s.h * .5) continue; const u = unit(e); if (!u && e.type !== 'text' && e.type !== 'button' && e.type !== 'image') continue; if (!u && e.type === 'image' && e.w < 120) continue;
+        if (e.type === 'text' && /^\D?\d[\d,.]*\s?[%+]?$/.test(e.text || '') && e.part === 'stats' && !/:/.test(e.text)) { e.an = 'count'; e.am = (e.am || 0) | 1; continue; }
+        const b = u && boxes[u], side = (b ? b[0] + b[2] : e.x * 2 + e.w) / 2 < PAGE.d / 2; e.an = M.an === 'side' ? (side ? 'from-left' : 'from-right') : M.an; e.at = first ? 'load' : 'scroll'; e.ad = M.ad; if (M.ae) e.ae = M.ae; e.adl = r1((e.cd ? Math.min(6, e.cd[1]) : 0) * .1 + (first ? .15 : 0)); e.am = (e.am || 0) | 1;
+        if (e.an === 'zoom' && b) for (const v of DEV) { if (!shown(e, v)) continue; const c = s.els.filter(q => unit(q) === u && shown(q, v)).map(q => eff(q, v)), x0 = Math.min(...c.map(q => q.x)), x1 = Math.max(...c.map(q => q.x + q.w)), y0 = Math.min(...c.map(q => q.y)), y1 = Math.max(...c.map(q => q.y + q.h)), g = eff(e, v), ao = `${Math.round(((x0 + x1) / 2 - g.x) / g.w * 100)}% ${Math.round(((y0 + y1) / 2 - g.y) / g.h * 100)}%`; if (v === 'd') e.ao = ao; else own(e, v).ao = ao; }
+      }
+    }); return p;
+  }
+
   // ——— Сборка ———
   const FIX = ['header', 'hero', 'footer'], main = b => b.roles.filter(r => !FIX.includes(r)), fits = (a, b) => { const x = main(a), y = main(b); return x.length > 0 && x[0] === y[0] && y.every(r => x.includes(r)) && !b.roles.some(r => FIX.includes(r)); };
   const others = (c, b, style) => cards.filter(q => q.style === style && q.id !== c.id).flatMap(q => q.blocks.filter(n => n.ok && fits(b, n)).map(n => ({ c: q, b: n })));
   const tone = (p, s) => { let c = s.bg; const big = s.els.find(e => e.type === 'box' && e.w > PAGE.d * .9 && e.h > s.h * .8 && e.bg); if (big) c = big.bg; c = hex(p, c); return XD.HEX.test(c) && XD.lum(c) < .2; };
-  async function build(style, { mode = 'mix', design, avoid, step = () => { } } = {}) {
+  async function build(style, { mode = 'mix', design, avoid, motion = 'style', step = () => { } } = {}) {
     const L = cards.filter(c => c.style === style); if (!L.length) throw new Error('В библиотеке нет макетов этого стиля');
     const free = L.filter(q => q.id !== avoid), rich = free.filter(q => mode !== 'mix' || q.blocks.filter(b => b.ok && main(b).length && !b.roles.some(r => FIX.includes(r))).length > 2), c = L.find(q => q.id === design) || rnd(rich.length ? rich : free.length ? free : L); step(0, c.name);
-    const base = { ...await site(c.id), id: c.id }, p = { ...newProject(), name: 'Новый сайт ' + style, theme: { ...base.theme }, font: base.font, head: base.head, style, admin: { system: '', notes: '', kind: 'admin', fill: 1 }, skeleton: c.id }; await fontsOf(base);
+    const base = { ...await site(c.id), id: c.id }, p = { ...newProject(), name: 'Новый сайт ' + style, theme: { ...base.theme }, font: base.font, head: base.head, style, fm: { ...base.fm }, admin: { system: '', notes: '', kind: 'admin', fill: 1 }, skeleton: c.id }; await fontsOf(base);
     for (const [k, a] of Object.entries(base.assets)) if (a.kind === 'font') p.assets[k] = a;
     const used = new Set([c.id]), from = new Set([c.id]); let dark = 0;
     for (const b of c.blocks) {
@@ -100,18 +134,17 @@ const Make = (() => {
       if (pickd) { const src = { ...await site(pickd.c.id), id: pickd.c.id }; await fontsOf(src); s = take(src, pickd.b.i, p, false); if (tone(p, s) && p.sections.length && tone(p, p.sections.at(-1))) s = take(base, b.i, p, true); else { used.add(pickd.c.id); from.add(pickd.c.id); } } else s = take(base, b.i, p, true);
       if (tone(p, s)) dark++; p.sections.push(s);
     }
-    p.from = [...from]; uniq(p); XD.title(p); return p;
+    p.from = [...from]; uniq(p); XD.title(p); return alive(p, motion);
   }
   // Якоря не повторяются, главный заголовок один.
   function uniq(p) { const seen = {}; let h = 0; for (const s of p.sections) { if (s.anchor) { seen[s.anchor] = (seen[s.anchor] || 0) + 1; if (seen[s.anchor] > 1) s.anchor += '-' + seen[s.anchor]; } for (const e of s.els) if (e.tag === 'h1' && h++) e.tag = 'h2'; } }
   // Шрифты макета нужны на экране до замера строк.
-  const ready = new Set();
-  async function fontsOf(p) { await Promise.all(Object.values(p.assets).filter(a => a.kind === 'font' && !ready.has(a.family + a.weight + a.italic)).map(async a => { try { const f = new FontFace(a.family, b64bytes(a.data).buffer, { weight: String(a.weight || 'normal'), style: a.italic ? 'italic' : 'normal' }); await f.load(); document.fonts.add(f); ready.add(a.family + a.weight + a.italic); } catch { } })); }
+  async function fontsOf(p) { await Promise.all(Object.values(p.assets).filter(a => a.kind === 'font').map(a => faceOn(a).catch(() => { }))); settleFonts(p); }
   // Варианты замены для блока готовой страницы.
   const cardOf = id => cards.find(c => c.id === id);
   function options(p, s) { const c = cardOf(s.src?.id), b = c?.blocks[s.src.i]; if (!b) return []; const L = cards.filter(q => q.style === c.style).flatMap(q => q.blocks.filter(n => q.id === p.skeleton ? main(n)[0] && main(n)[0] === main(b)[0] : n.ok && fits(b, n)).map(n => ({ c: q, b: n }))); return L.some(o => o.c.id === c.id && o.b.i === b.i) ? L : [{ c, b }, ...L]; }
-  async function swap(p, k, id, i) { const src = { ...await site(id), id }; await fontsOf(src); p.sections[k] = take(src, i, p, id === p.skeleton); uniq(p); return p; }
-  function clean(p) { const used = new Set(p.sections.flatMap(s => s.els.flatMap(e => [e.asset, ...DEV.map(v => over(e, v).asset)]))); for (const k of Object.keys(p.assets)) if (p.assets[k].kind !== 'font' && !used.has(k)) delete p.assets[k]; return p; }
+  async function swap(p, k, id, i) { const src = { ...await site(id), id }; await fontsOf(src); p.sections[k] = take(src, i, p, id === p.skeleton); uniq(p); return alive(p, p.motion); }
+  function clean(p) { const used = new Set(p.sections.flatMap(s => s.els.flatMap(e => [e.asset, ...(e.slides || []), ...DEV.map(v => over(e, v).asset)]))); for (const k of Object.keys(p.assets)) if (p.assets[k].kind !== 'font' && !used.has(k)) delete p.assets[k]; return p; }
   // Один блок из библиотеки в открытый сайт.
   async function insert(id, i, at) {
     const src = { ...await site(id), id }; await fontsOf(src); if (!P.sections.length) { P.theme = { ...src.theme }; P.font = src.font; P.head = src.head; }
@@ -120,13 +153,13 @@ const Make = (() => {
     addFonts(P, src, s); P.sections.splice(at ?? P.sections.length, 0, s); uniq(P); return s;
   }
   const same = (a, b) => ['bg', 'soft', 'dark', 'accent', 'ink'].every(k => a[k] === b[k]);
-  function addFonts(p, src, s) { const need = new Set(s.els.map(e => e.font)); for (const a of Object.values(src.assets)) if (a.kind === 'font' && need.has(a.family) && !Object.values(p.assets).some(q => q.kind === 'font' && q.family === a.family && num(q.weight, 400) === num(a.weight, 400) && !!q.italic === !!a.italic)) p.assets[uid()] = a; }
+  function addFonts(p, src, s) { const need = new Set(s.els.map(e => e.font)); for (const a of Object.values(src.assets)) if (a.kind === 'font' && (need.has(a.family) || need.has(a.of)) && !Object.values(p.assets).some(q => q.kind === 'font' && q.family === a.family && num(q.weight, 400) === num(a.weight, 400) && !!q.italic === !!a.italic)) p.assets[uid()] = a; p.fm = { ...src.fm, ...p.fm }; }
   // Пара шрифтов из макета для всего открытого сайта.
   async function fontsTo(p, id) {
     const src = await site(id); await fontsOf(src); const L = p.sections.flatMap(s => s.els), was = p.head || { font: p.font }; for (const a of Object.values(src.assets)) if (a.kind === 'font' && !Object.values(p.assets).some(q => q.data === a.data)) p.assets[uid()] = a;
-    const weights = {}; for (const a of Object.values(src.assets)) if (a.kind === 'font') (weights[a.family] ||= []).push(num(a.weight, 400));
+    const weights = {}; for (const a of Object.values(src.assets)) if (a.kind === 'font') (weights[a.of || a.family] ||= []).push(num(a.weight, 400));
     for (const e of L) if (e.text) { const f = e.font || p.font, from = { font: p.font, head: { font: e.size > 26 || f === was.font && was.font !== p.font ? f : '' } }; e.font = f; refont(e, from, { font: src.font, head: src.head }, weights); }
-    p.font = src.font; p.head = { ...src.head };
+    p.font = src.font; p.head = { ...src.head }; p.fm = { ...src.fm, ...p.fm };
   }
-  return { refresh, add, card, build, options, swap, clean, insert, fontsTo, site, cardOf, get cards() { return cards; }, halt() { stop = true; } };
+  return { alive, recolor, refresh, add, card, build, options, swap, clean, insert, fontsTo, site, cardOf, get cards() { return cards; }, get every() { return every; }, set demo(v) { demo = v; }, halt() { stop = true; } };
 })();

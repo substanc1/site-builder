@@ -44,7 +44,11 @@ const cv = v => String(v ?? '').replace(/[<>{};"\\]/g, '').replace(/url\s*\(/gi,
 const num = (v, d = 0) => Number.isFinite(+v) ? +v : d;
 const color = v => { v = String(v ?? ''); return v === '@on' ? onAccent() : v[0] === '@' ? cv(P.theme[v.slice(1)] || '#000') : cv(v); };
 const href = v => { v = String(v ?? '').trim(); return /^(https?:|mailto:|tel:|#|\/|\.\/)/i.test(v) ? v : v && !/^[a-z][a-z0-9+.-]*:/i.test(v) ? 'https://' + v : ''; };
-const fontCss = f => { f = cv(f || P.font).replace(/'/g, ''); return f === 'system-ui' ? "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" : `'${f}',system-ui,sans-serif`; };
+// Сначала настоящий шрифт: установленный, свой файл или подключённый по ссылке. Замена стоит за ним и видна, только если настоящего нет.
+const FontBook = { kits: [], own: {}, names: {} };
+const fontKey = f => String(f || '').toLowerCase().replace(/[^a-zа-яё0-9]/g, '');
+const spareOf = f => Object.values(P.assets).find(a => a.kind === 'font' && a.of === f)?.family;
+const fontCss = f => { f = cv(f || P.font).replace(/'/g, ''); if (f === 'system-ui') return "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif"; const web = P.fontNames?.[f] || FontBook.names[fontKey(f)], sp = spareOf(f); return `'${f}',${web && web !== f ? `'${cv(web)}',` : ''}${sp ? `'${cv(sp)}',` : ''}${/mono/i.test(f) ? 'monospace' : 'system-ui,sans-serif'}`; };
 
 const ANIMS = {
   'fade': ['Появление', 'from{opacity:0}'],
@@ -56,11 +60,35 @@ const ANIMS = {
   'blur': ['Из размытия', 'from{opacity:0;filter:blur(18px)}'],
   'flip': ['Переворот', 'from{opacity:0;transform:perspective(900px) rotateX(70deg)}'],
   'wipe': ['Шторка', 'from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}'],
+  'ticker': ['Бегущая строка', 'to{transform:translateX(calc(-100%/var(--n,1)))}'],
   'float': ['Парение', '0%,100%{transform:translateY(0)}50%{transform:translateY(-16px)}'],
   'pulse': ['Пульс', '0%,100%{transform:scale(1)}50%{transform:scale(1.06)}'],
   'spin': ['Вращение', 'to{transform:rotate(360deg)}'],
+  'count': ['Отсчёт чисел', ''],
   'sway': ['Покачивание', '0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}']
 };
+// Файл шрифта подключаем через @font-face: только так замену можно подогнать по ширине к настоящему (size-adjust).
+const faceCss = (a, url) => `@font-face{font-family:'${cv(a.family)}';${a.weight ? `font-weight:${/^\d+ \d+$/.test(a.weight) ? a.weight : num(a.weight, 400)};` : ''}${a.italic ? 'font-style:italic;' : ''}src:url("${url}");${a.adj ? `size-adjust:${num(a.adj, 100)}%;` : ''}${a.range ? `unicode-range:${cv(a.range)};` : ''}font-display:swap}`;
+const FACES = new Map();
+function faceOn(a) {
+  const key = [a.family, a.weight, a.italic || 0, a.adj || 0, a.range || '', a.data.length].join('|'); if (FACES.has(key)) return FACES.get(key);
+  const p = (async () => { const st = document.createElement('style'); st.textContent = faceCss(a, URL.createObjectURL(new Blob([Uint8Array.from(atob(a.data), c => c.charCodeAt(0))], { type: a.mime }))); document.head.append(st); const got = await document.fonts.load(`${a.italic ? 'italic ' : ''}${String(a.weight || 400).split(' ')[0]} 40px '${cv(a.family)}'`, a.sample || 'Hgй'); if (!got.length) throw new Error('Шрифт не читается: ' + a.name); return true; })();
+  p.catch(() => FACES.delete(key)); FACES.set(key, p); return p;
+}
+// Есть ли шрифт на этом Mac или по подключённой ссылке: сравниваем ширину строки с двумя разными запасными.
+const probe = document.createElement('canvas').getContext('2d');
+const fontHere = f => { if (Object.values(P.assets).some(q => q.kind === 'font' && q.family === f && q.data)) return true; const n = [f, P.fontNames?.[f], FontBook.names[fontKey(f)]].filter(Boolean).map(q => `'${cv(q)}'`).join(','), w = b => { probe.font = `40px ${n},${b}`; return probe.measureText('Hamburgefonstiv 0123').width; }, z = b => { probe.font = `40px ${b}`; return probe.measureText('Hamburgefonstiv 0123').width; }; return Math.abs(w('monospace') - z('monospace')) > .5 && Math.abs(w('monospace') - w('serif')) < .5; };
+// Насколько средняя линия шрифта выше середины строки. По ней строки встают на место, когда вместо замены появляется настоящий шрифт.
+const fontMid = e => { probe.font = `${e.it ? 'italic ' : ''}${num(e.weight, 400)} 100px ${fontCss(e.font)}`; const q = probe.measureText('Hg'); return Math.round((q.fontBoundingBoxAscent - q.fontBoundingBoxDescent) / 2) / 100; };
+function settleFonts(p) {
+  if (!p.fm) return 0; let n = 0; const was = P; P = p; try { for (const e of p.sections.flatMap(s => s.els)) if (e.type === 'text' && !e.rot) { const k = [e.font, e.weight, e.it || 0].join('|'), a = p.fm[k]; if (a == null) continue; const b = p.fn?.[k] ?? fontMid(e), d = b - a; (p.fn ||= {})[k] = b; if (Math.abs(d) < .012) continue; e.y = r1(e.y + d * e.size); for (const v of ['t', 'm']) if (e.o?.[v]?.y != null) e.o[v].y = r1(e.o[v].y + d * (e.o[v].size || e.size)); n++; }
+    if (p.fn) { Object.assign(p.fm, p.fn); delete p.fn; } } finally { P = was; } return n;
+}
+// Значения стилей из чужого CSS: разрешаем только свойства из списка.
+const HOVER = { color: 'color', bg: 'background', bc: 'border-color', shadow: 'box-shadow', op: 'opacity', tf: 'transform', flt: 'filter', ul: 'text-decoration', ts: 'text-shadow', radius: 'border-radius' };
+const hoverCss = (h, u) => Object.entries(HOVER).filter(([k]) => h[k] != null && h[k] !== '').map(([k, p]) => `${p}:${k === 'op' ? num(h.op, 100) / 100 : k === 'ul' ? (h.ul ? 'underline' : 'none') : k === 'radius' ? u(num(h.radius)) : ['color', 'bg', 'bc'].includes(k) ? color(h[k]) : cv(h[k])};`).join('');
+const MOVES = { '': 'Ничего', light: 'Светлее', lift: 'Приподнять', zoom: 'Увеличить', line: 'Подчеркнуть', dim: 'Приглушить' };
+const MOVE = { light: { flt: 'brightness(1.12)' }, lift: { tf: 'translateY(-4px)', shadow: '0 14px 30px rgba(0,0,0,.2)' }, zoom: { tf: 'scale(1.05)' }, line: { ul: 1 }, dim: { op: 70 } };
 const LOOPS = ['float', 'pulse', 'spin', 'sway'];
 const TRIGGERS = { scroll: 'При прокрутке', load: 'При загрузке', hover: 'При наведении', loop: 'Постоянно' };
 const EASES = { 'cubic-bezier(.2,.7,.2,1)': 'Мягко', 'ease-in-out': 'Плавно', 'linear': 'Равномерно', 'cubic-bezier(.3,1.6,.5,1)': 'С отскоком' };
@@ -83,7 +111,7 @@ function parseKeyframes(css) {
 const animBody = n => ANIMS[n]?.[1] ?? P.anims.find(a => a.name === n)?.body;
 const animLabel = n => ANIMS[n]?.[0] ?? n;
 const keyframes = names => [...names].filter(animBody).map(n => `@keyframes sb-${cv(n)}{${animBody(n)}}`).join('\n');
-const animValue = e => `sb-${cv(e.an)} ${num(e.ad, .8)}s ${cv(e.ae || 'cubic-bezier(.2,.7,.2,1)')} ${num(e.adl)}s ${e.at === 'loop' ? 'infinite' : 'both'}`;
+const animValue = e => e.an === 'count' ? 'none' : `sb-${cv(e.an)} ${num(e.ad, .8)}s ${cv(e.ae || 'cubic-bezier(.2,.7,.2,1)')} ${num(e.adl)}s ${e.at === 'loop' ? 'infinite' : num(e.ac, 1)} ${/^(reverse|alternate|alternate-reverse)$/.test(e.adir) ? e.adir : 'normal'} ${ANIMS[e.an] && e.an !== 'wipe' ? 'backwards' : 'both'}`;
 
 const SHADOWS = { '': 'Нет', '0 2px 8px rgba(0,0,0,.12)': 'Лёгкая', '0 14px 40px rgba(0,0,0,.16)': 'Мягкая', '0 30px 80px rgba(0,0,0,.3)': 'Глубокая' };
 const TYPES = { text: 'Текст', button: 'Кнопка', image: 'Картинка', box: 'Фигура', video: 'Видео', form: 'Форма', html: 'HTML', lottie: 'Lottie' };
@@ -93,7 +121,7 @@ const bleeds = (g, view) => g.x <= 0 && g.x + g.w >= PAGE[view];
 function outerCss(e, g, u, view, web) {
   const full = web && bleeds(g, view);
   return `left:${full ? 'calc(50% - 50vw)' : u(g.x)};top:${u(g.y)};width:${full ? '100vw' : u(g.w)};height:${e.type === 'text' ? 'auto' : u(g.h)};${web && e.type === 'text' && !e.rot ? `min-height:${u(g.h)};` : ''}` +
-    (e.rot ? `rotate:${num(e.rot)}deg;` : '') + (num(e.op, 100) !== 100 ? `opacity:${num(e.op, 100) / 100};` : '');
+    (e.rot ? `rotate:${num(e.rot)}deg;` : '') + (e.mix ? `mix-blend-mode:${cv(e.mix)};` : '') + (num(e.op, 100) !== 100 ? `opacity:${num(e.op, 100) / 100};` : '');
 }
 // Фигурная рамка картинки: контур из макета растягивается вместе с элементом.
 function maskCss(m) {
@@ -104,20 +132,34 @@ function maskCss(m) {
 function innerCss(e, g, u) {
   let s = `border-radius:${e.rr ? e.rr.slice(0, 4).map(r => u(num(r))).join(' ') : u(num(e.radius))};` + maskCss(e.mask);
   if (e.bg) s += `background:${color(e.bg)};`;
-  if (e.bw) s += `border:${u(num(e.bw))} solid ${color(e.bc || '@ink')};`;
+  if (e.bw) s += `border:${u(num(e.bw))} ${/^(dashed|dotted|double)$/.test(e.bs) ? e.bs : 'solid'} ${color(e.bc || '@ink')};`;
   if (e.shadow) s += `box-shadow:${cv(e.shadow)};`;
+  if (e.flt) s += `filter:${cv(e.flt)};`;
+  if (e.bd) s += `-webkit-backdrop-filter:${cv(e.bd)};backdrop-filter:${cv(e.bd)};`;
+  if (e.clip) s += `clip-path:${cv(e.clip)};`;
+  if (e.ts) s += `text-shadow:${cv(e.ts)};`;
+  if (e.gt) s += `background:${cv(e.gt)};-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;`;
+  if (e.nw) s += `white-space:pre!important;width:max-content;--n:${num(e.nw, 1)};`;
+  if (e.ao) s += `transform-origin:${cv(e.ao)};`;
   if (['text', 'button', 'form'].includes(e.type))
-    s += `color:${color(e.color || '@ink')};font-family:${fontCss(e.font)};font-size:${u(g.size ?? e.size ?? 18)};font-weight:${num(e.weight, 400)};line-height:${num(e.lh, 1.4)};letter-spacing:${num(e.ls)}em;text-align:${cv(e.align || 'left')};` + (e.it ? 'font-style:italic;' : '') + (e.up ? 'text-transform:uppercase;' : '') + (e.ul ? 'text-decoration:underline;' : '');
+    s += `color:${color(e.color || '@ink')};font-family:${fontCss(e.font)};font-size:${u(g.size ?? e.size ?? 18)};font-weight:${num(e.weight, 400)};line-height:${num(e.lh, 1.4)};letter-spacing:${num(e.ls)}em;text-align:${cv(e.align || 'left')};` + axes(e, e.weight) + (e.it ? 'font-style:italic;' : '') + (e.up ? 'text-transform:uppercase;' : '') + (e.ul && !richOk(e) ? 'text-decoration:underline;' : '');
   return s;
 }
+// Надпись с разным видом частей: подчёркнутый телефон, жирное слово, ссылка внутри абзаца.
+const richOk = e => Array.isArray(e.rt) && e.rt.map(q => q.t).join('') === e.text;
+// Оси «переменного» шрифта: жирность берём из настройки надписи, остальное из исходника.
+const axes = (e, w) => { const L = [...String(e.vs || '').matchAll(/["']([\w ]{4})["']\s+(-?[\d.]+)/g)]; return L.length ? `font-variation-settings:${L.map(([, t, v]) => `'${t}' ${t === 'wght' ? num(w, 400) : num(v)}`).join(',')};` : ''; };
+const richHtml = (e, live) => e.rt.map(q => { const s = (q.color ? `color:${color(q.color)};` : '') + (q.weight ? `font-weight:${num(q.weight, 400)};${q.font ? '' : axes(e, q.weight)}` : '') + (q.it != null ? `font-style:${q.it ? 'italic' : 'normal'};` : '') + ((q.ul ?? e.ul) ? 'text-decoration:underline;' : '') + (q.up != null ? `text-transform:${q.up ? 'uppercase' : 'none'};` : '') + (q.k ? `font-size:${num(q.k, 1)}em;` : '') + (/^(super|sub)$/.test(q.va) ? `vertical-align:${q.va};line-height:0;` : '') + (q.font ? `font-family:${fontCss(q.font)};` : ''), l = live && !href(e.link) && href(q.link), t = l ? 'a' : 'span'; return s || l ? `<${t}${l ? ` href="${esc(l)}"` : ''} style="${esc(s)}${l && q.ul == null ? `text-decoration:${e.ul ? 'underline' : 'none'};` : ''}${l ? 'text-decoration-color:currentColor;' + (q.color ? '' : 'color:inherit') : ''}">${esc(q.t)}</${t}>` : esc(q.t); }).join('');
+// Время и телефоны с дефисом не рвём на две строки.
+const wholeHtml = t => String(t || '').split(/(\S*\d\S*-\S*\d\S*)/).map((q, i) => i % 2 && q.length < 24 ? `<span style="white-space:nowrap">${esc(q)}</span>` : esc(q)).join('');
 // Содержимое элемента. src(assetId) возвращает адрес файла: blob в редакторе, путь или data: в экспорте.
 function content(e, src, live) {
   const a = e.asset && P.assets[e.asset];
-  const fit = `style="object-fit:${cv(e.fit || 'cover')}${e.fx != null || e.fy != null ? `;object-position:${num(e.fx, 50)}% ${num(e.fy, 50)}%` : ''}"`;
+  const fit = `style="object-fit:${cv(e.fit || 'cover')}${e.fx != null || e.fy != null ? `;object-position:${num(e.fx, 50)}% ${num(e.fy, 50)}%` : ''}${num(e.fz, 1) > 1 ? `;transform:scale(${num(e.fz, 1)})` : ''}"`;
   switch (e.type) {
-    case 'text': return esc(e.text);
+    case 'text': return richOk(e) ? richHtml(e, live) : e.nb ? wholeHtml(e.text) : esc(e.text);
     case 'button': return `<span>${esc(e.text)}</span>`;
-    case 'image': return a ? `<img src="${src(e.asset)}" alt="${esc(e.alt || '')}" ${fit} draggable="false">` : `<div class="ph">${live || e.w < 180 ? '' : 'Перетащите картинку сюда'}</div>`;
+    case 'image': return a ? `<img src="${src(e.asset)}" alt="${esc(e.alt || '')}" ${fit} draggable="false">` + (live ? (e.slides || []).filter(id => P.assets[id]).map(id => `<img class="sl" src="${src(id)}" alt="" style="object-fit:cover" draggable="false">`).join('') : '') : `<div class="ph">${live || e.w < 180 ? '' : 'Перетащите картинку сюда'}</div>`;
     case 'video': return a ? `<video src="${src(e.asset)}" ${fit} muted loop playsinline ${live ? 'autoplay' : 'preload="metadata"'}></video>` : '<div class="ph">Видео</div>';
     case 'lottie': return `<div class="ph" data-lottie="${a ? src(e.asset) : ''}">${live === true ? '' : 'Lottie: ' + esc(a?.name || '')}</div>`;
     case 'html': return `<iframe sandbox="allow-scripts" title="${esc(e.name || 'HTML')}" srcdoc="${esc(e.html || '')}"></iframe>`;
@@ -133,10 +175,11 @@ function onAccent() {
 // Стили содержимого, одинаковые в редакторе и на готовом сайте.
 const BURGER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
 const menuInk = (s, m) => m.ink ? color(m.ink) : color(s.els.find(e => e.id === m.ids[0]).color || '@ink');
-const BASE_CSS = `.mb{position:absolute;display:grid;place-items:center;padding:0;border:0;background:none;cursor:pointer}.mb svg{width:62%;height:62%}
+const BASE_CSS = `.mb{position:absolute;display:grid;place-items:center;padding:0;border:0;background:none;cursor:pointer}.mb svg{width:calc(62%*var(--k,1));height:calc(62%*var(--k,1))}
 .e{position:absolute;box-sizing:border-box}.e>.i{display:block;width:100%;height:100%;box-sizing:border-box;overflow:hidden;text-decoration:none}
 .e.t-text>.i{white-space:pre-wrap;overflow-wrap:break-word;overflow:visible;height:auto}
 .e.t-button>.i{display:flex;align-items:center;justify-content:center;text-align:center;border:0;padding:0;white-space:nowrap}
+.e img.sl{position:absolute;inset:0;opacity:0;transition:opacity .8s}.e img.sl.on{opacity:1}
 .e img,.e video,.e iframe{display:block;width:100%;height:100%;border:0}
 .e form{display:flex;flex-direction:column;gap:12px;height:100%}.e form input{flex:1;min-height:0;width:100%;box-sizing:border-box;padding:0 16px;border:1px solid rgba(128,128,128,.45);border-radius:8px;font:inherit;background:#fff;color:#15191c}
 .e form button{flex:1;min-height:0;border:0;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}`;
@@ -145,7 +188,7 @@ const BASE_CSS = `.mb{position:absolute;display:grid;place-items:center;padding:
 function textHeight(e, g) {
   const d = document.getElementById('measure');
   d.style.cssText = innerCss(e, g, n => n + 'px') + `position:absolute;visibility:hidden;left:-9999px;top:0;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:break-word;width:${g.w}px`;
-  d.textContent = (e.text || ' ') + (/\n$/.test(e.text || '') ? ' ' : '');
+  if (richOk(e)) d.innerHTML = richHtml(e); else if (e.nb) d.innerHTML = wholeHtml(e.text); else d.textContent = (e.text || ' ') + (/\n$/.test(e.text || '') ? ' ' : '');
   return Math.ceil(d.getBoundingClientRect().height);
 }
 const fitText = e => { if (e.type === 'text') e.h = textHeight(e, e); };
@@ -280,6 +323,6 @@ function bake(sec, v) {
   if (v === 'd' || over(sec, v).baked) return;
   const l = layout(sec, v);
   for (const e of sec.els) { const g = l.map[e.id], o = own(e, v); for (const k of LOCAL) if (g[k] != null && !(k === 'h' && e.type === 'text')) o[k] ??= r1(g[k]); if (g.hide && !e.hidden) o.hide = true; }
-  Object.assign(own(sec, v), { h: l.h, baked: true, menu: l.menu ? { x: l.menu.x, y: l.menu.y, w: l.menu.w, h: l.menu.h } : undefined });
+  Object.assign(own(sec, v), { h: l.h, baked: true, menu: l.menu ? { ...(l.menu.k ? { k: l.menu.k } : {}), x: l.menu.x, y: l.menu.y, w: l.menu.w, h: l.menu.h } : undefined });
 }
 const dropGeo = (e, v) => { for (const w of v ? [v] : ['t', 'm']) if (e.o?.[w]) for (const k of LOCAL) delete e.o[w][k]; };

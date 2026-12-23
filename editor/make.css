@@ -221,3 +221,9 @@
 #mk .kit-icos{grid-auto-rows:40px}#mk .kit-ico{aspect-ratio:auto;height:40px}
 .fromlib .card{min-width:0;width:100%;overflow:hidden}.fromlib .card .mini{width:100%}.fromlib .cap{display:block;overflow:hidden;text-overflow:ellipsis}
 #mk .dev{flex:none;margin:0}
+#mk .des-d em{order:-1;margin-right:6px;padding:1px 6px;border-radius:20px;background:var(--fill);font-style:normal;font-size:11px}
+#mk .mine{display:grid;gap:16px}#mk .mine-h{display:flex;align-items:flex-start;gap:20px;justify-content:space-between}#mk .mine-h code{user-select:text}#mk .mine-h .mk-row{flex:none}
+#mk .mine-l{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:2px 24px;margin:10px 0 16px}
+#mk .mine-i{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}#mk .mine-i input{width:18px;height:18px;margin:0;flex:none}#mk .mine-i span{flex:1;min-width:0}#mk .mine-i b{display:block;font-weight:600}#mk .mine-i small{color:var(--dim);font-size:12px;line-height:1.35;display:block}
+#mk .mine-i i{flex:none;min-width:34px;text-align:center;font-style:normal;font-size:12px;padding:2px 8px;border-radius:20px;color:var(--dim);background:var(--fill)}#mk .mine-i i.has{background:var(--ac);color:var(--on)}
+#mk .mine-2{display:grid;grid-template-columns:1fr 1fr;gap:16px}#mk .mine-2 .seg{margin-top:10px;width:max-content}#mk .mine-2 input{flex:1;min-width:0}#mk .mine-k{display:flex;align-items:center;gap:8px;padding:8px 0 0}#mk .mine-k span{flex:1}
