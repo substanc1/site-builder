@@ -5,6 +5,7 @@ const U = n => `calc(${r1(n)} * var(--u))`;
 const DEV = ['d', 't', 'm'], UMAX = { d: 1, t: 1.15, m: 1.2 }, KEY = { d: 'desktop', t: 'tablet', m: 'phone' };
 const media = (v, css) => `@media${MEDIA[v]}{\n${css}}\n`;
 const SITE_CSS = () => `html{scroll-behavior:smooth;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-text-size-adjust:100%}body{margin:0;overflow-x:clip;background:${color('@bg')}}
+.s{font:400 16px/normal system-ui,sans-serif;letter-spacing:normal;word-spacing:normal;text-transform:none;text-align:left;text-indent:0;color:#000}.s :where(h1,h2,h3,h4,h5,h6,p,a,span){margin:0;padding:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;text-shadow:none;border:0;background:none;max-width:none}.s :where(img,video,iframe,svg){max-width:none;max-height:none;margin:0;padding:0;border-radius:0;box-shadow:none}.s :where(button,input){margin:0;box-shadow:none;text-transform:inherit;letter-spacing:inherit}
 .s{position:relative;width:100%;overflow-x:clip}.c{position:relative;height:100%;margin:0 auto}
 ${BASE_CSS}
 ${MENU_CSS}
@@ -14,7 +15,8 @@ ${DEV.map(v => `@media${MEDIA[v]}{:root{--u:min(${UMAX[v]}px,calc(100vw / ${PAGE
 .e[data-ctl],.e[data-tab]{cursor:pointer}.e[data-ctl]:focus-visible,.e[data-tab]:focus-visible{outline:2px solid currentColor;outline-offset:2px}.e[data-car]>.i{transition:opacity .22s}.e.sw>.i{opacity:0!important}
 @media(prefers-reduced-motion:reduce){.e>.i{animation:none!important;transition:none!important}html{scroll-behavior:auto}}`;
 const SITE_JS = () => String.raw`document.documentElement.classList.add('js');
-addEventListener('DOMContentLoaded',function(){
+// Скрипт работает и тогда, когда блоки вставлены в админку по одному, и тогда, когда его подключили дважды.
+if(!window.sbOnce){window.sbOnce=1;(function(f){document.readyState==='loading'?addEventListener('DOMContentLoaded',f):setTimeout(f)})(function(){
 ${MENU_JS}  var root=document.documentElement,still=root.dataset.still,calm=matchMedia('(prefers-reduced-motion:reduce)').matches,once='once' in root.dataset;
   function all(q,r){return [].slice.call((r||document).querySelectorAll(q))}
   // Следит за элементом: enter вызывается, когда он показался, leave, когда целиком ушёл с экрана. Поэтому появление играет каждый раз.
@@ -23,8 +25,25 @@ ${MENU_JS}  var root=document.documentElement,still=root.dataset.still,calm=matc
   var go,ready=new Promise(function(r){go=r});if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){requestAnimationFrame(function(){requestAnimationFrame(go)})});setTimeout(go,1200);
   if(still)all('.e[data-seen]').forEach(function(e){e.classList.add('on')});else ready.then(function(){watch(all('.e[data-seen]'),.12,function(e){e.classList.add('on')},function(e){e.classList.remove('on');all('.i',e).forEach(function(i){i.style.animation='none';i.offsetWidth;i.style.animation=''})})});
   // Если настоящий текст длиннее, растёт его карточка и сдвигается то, что под ней. Соседняя колонка стоит на месте.
+  // Подпись в одну строку, которая стала длиннее: сначала занимает свободное место рядом, потом чуть уменьшается, и только потом переносится.
+  function fit(E,W){
+    function kid(e){return [].filter.call(e.children,function(n){return n.classList.contains('i')&&n.offsetHeight})[0]}
+    E=E.filter(function(e){return e.offsetParent});E.forEach(function(e){delete e.dataset.fit;[].forEach.call(e.children,function(i){if(i.fitted){i.fitted=0;i.style.width=i.style.margin=i.style.fontSize=i.style.whiteSpace=i.style.lineHeight=''}})});
+    var R=E.map(function(e){return{e:e,x:e.offsetLeft,y:e.offsetTop,w:e.offsetWidth,h:parseFloat(getComputedStyle(e).minHeight)||e.offsetHeight,back:/t-(box|image|video)/.test(e.className)}});
+    R.forEach(function(q){var i=kid(q.e);if(!i)return;var c=getComputedStyle(i),size=parseFloat(c.fontSize),t=i.querySelector('span');
+      if(q.e.classList.contains('t-button')){if(!t||t.offsetWidth<=q.w-6)return;i.fitted=1;q.e.dataset.fit=1;var k=Math.max(.72,(q.w-10)/t.offsetWidth);i.style.fontSize=size*k+'px';if(t.offsetWidth>q.w-6){i.style.whiteSpace='normal';i.style.lineHeight='1.1'}return}
+      var l=parseFloat(c.lineHeight)||size*1.3;if(!q.e.classList.contains('t-text')||i.querySelector('.fd')||!(q.h<l*1.6)||i.offsetHeight-q.h<l*.5||i.textContent.trim().indexOf('\n')>=0)return;
+      i.style.whiteSpace='nowrap';i.style.width='max-content';var need=i.offsetWidth+1;i.style.whiteSpace=i.style.width='';
+      var lo=10,hi=W-10,a=c.textAlign,more=need-q.w;
+      R.forEach(function(o){if(o===q||o.y+o.h<q.y+3||o.y>q.y+q.h-3)return;
+        if(o.back&&o.x<=q.x+2&&o.x+o.w>=q.x+q.w-2){if(o.w<W*.7&&o.y<=q.y+3&&o.y+o.h>=q.y+q.h-3){lo=Math.max(lo,o.x+6);hi=Math.min(hi,o.x+o.w-6)}return}
+        if(o.x>=q.x+q.w-3)hi=Math.min(hi,o.x-10);else if(o.x+o.w<=q.x+3)lo=Math.max(lo,o.x+o.w+10)});
+      var right=Math.max(0,hi-q.x-q.w),left=Math.max(0,q.x-lo),k=1;if(right+left<more){k=(q.w+right+left)/need;if(k<.85)return;more=right+left}
+      var r=a==='center'?more/2:a==='right'||a==='end'?0:more;r=Math.min(right,Math.max(r,more-left));var m=more-r;
+      i.fitted=1;q.e.dataset.fit=1;i.style.width=q.w+more+1+'px';i.style.margin='0 0 0 '+-m+'px';if(k<1)i.style.fontSize=Math.floor(size*k*20)/20+'px';q.x-=m;q.w+=more});
+  }
   function grow(){document.querySelectorAll('.s').forEach(function(s){
-    var E=[].slice.call(s.querySelectorAll('.e'));s.style.height='';E.forEach(function(e){e.style.translate='';e.style.height=''});
+    var E=[].slice.call(s.querySelectorAll('.e'));s.style.height='';E.forEach(function(e){e.style.translate='';e.style.height=''});fit(E,s.offsetWidth);
     var W=s.offsetWidth,H=s.offsetHeight,add=0;
     E=E.filter(function(e){return e.offsetParent}).map(function(e){var q={e:e,x:e.offsetLeft,w:e.offsetWidth,a:e.offsetTop,h:e.offsetHeight,t:e.classList.contains('t-text'),down:0,more:0,s:0,d:0};
       if(q.t){var i=[].filter.call(e.children,function(n){return n.offsetHeight})[0],p=parseFloat(getComputedStyle(e).minHeight)||0;if(i&&p){var l=parseFloat(getComputedStyle(i).lineHeight)||20;q.h=p;if(i.offsetHeight-p>l*0.5)q.d=i.offsetHeight-p}}
@@ -40,7 +59,10 @@ ${MENU_JS}  var root=document.documentElement,still=root.dataset.still,calm=matc
       var mine=b,other=0;rest.concat(row).forEach(function(o){if(o.a>=line-1)return;var z=o.a+o.h;if(row.indexOf(o)>=0||col(o)&&o.a>=q.a-1)mine=Math.max(mine,z);else other=Math.max(other,z)});
       var all=mine>=other-1?d:Math.max(0,mine+d-other);
       row.forEach(function(r){E.forEach(function(o){if(o!==q&&o.t&&o.a>=r.a-1&&o.a+o.h<=r.a+r.h+1&&o.x>=r.x-1&&o.x+o.w<=r.x+r.w+1&&o.a<b-2)o.s=Math.max(o.s,d)})});
-      rest.forEach(function(o){if(o.a>=line-1){o.a+=all;o.down+=all}else if(o.a>=b-2&&col(o)){o.a+=d;o.down+=d}});
+      // Ряд сдвигается целиком: соседи на той же высоте и то, что лежит под ними или на них.
+      var mv=rest.filter(function(o){return o.a<line-1&&o.a>=b-2&&col(o)}),big=function(o){return o.w>=W*.7},n=-1;
+      while(n!==mv.length){n=mv.length;rest.forEach(function(o){if(o.a>=line-1||o.a<b-2||big(o)||mv.indexOf(o)>=0)return;if(mv.some(function(m){if(big(m))return false;if(Math.abs(m.a-o.a)<4&&Math.abs(m.h-o.h)<8)return true;var x=Math.min(m.x+m.w,o.x+o.w)-Math.max(m.x,o.x),y=Math.min(m.a+m.h,o.a+o.h)-Math.max(m.a,o.a);return x>0&&y>0&&x*y>.6*Math.min(m.w*m.h,o.w*o.h)}))mv.push(o)})}
+      rest.forEach(function(o){if(o.a>=line-1){o.a+=all;o.down+=all}else if(mv.indexOf(o)>=0){o.a+=d;o.down+=d}});
       back.concat(row.filter(function(o){return back.indexOf(o)<0})).forEach(function(o){var g=row.indexOf(o)>=0||o===card?d:o.a+o.h>=Math.min(line,H)-1||o.w>=W*0.7?all:d;o.h+=g;o.more+=g});
       q.h+=d;add+=all});
     E.forEach(function(o){if(o.down)o.e.style.translate='0 '+o.down+'px';if(o.more)o.e.style.height=o.h+'px'});if(add)s.style.height=H+add+'px'})}
@@ -81,7 +103,7 @@ ${MENU_JS}  var root=document.documentElement,still=root.dataset.still,calm=matc
   // Шапка сайта меняет вид после прокрутки.
   function top(){document.documentElement.classList.toggle('scr',scrollY>40)}if(document.querySelector('[data-scr]')){top();addEventListener('scroll',top,{passive:true})}
   grow();addEventListener('load',grow);addEventListener('resize',grow);if(document.fonts)document.fonts.ready.then(grow);
-});`;
+})}`;
 const autoTag = e => e.tag || (e.size >= 34 ? 'h2' : 'p');
 const secAnchor = (s, i) => s.anchor || 'block-' + (i + 1);
 const whenOf = e => LOOPS.includes(e.an) && !e.at ? 'loop' : e.at || 'scroll';
@@ -89,6 +111,8 @@ const whenOf = e => LOOPS.includes(e.an) && !e.at ? 'loop' : e.at || 'scroll';
 const seenOn = (s, e, maps) => DEV.filter(v => !over(s, v).hide && !maps[v].map[e.id].hide);
 const mapsOf = s => Object.fromEntries(DEV.map(v => [v, layout(s, v)]));
 
+// Подпись в одну строку: запас на разницу между браузерами, иначе последняя буква уходит на новую строку.
+const slack = (e, g) => { if (e.type !== 'text' || e.nw || e.bg || /\n/.test(e.text || '') || g.h > (g.size ?? num(e.size, 18)) * num(e.lh, 1.4) * 1.6) return ''; const a = e.align || 'left'; return `width:auto;margin:0 ${a === 'left' ? '-.14em 0 0' : a === 'right' ? '0 0 -.14em' : '-.07em'};`; };
 function secCss(s) {
   const maps = mapsOf(s);
   return DEV.map(v => {
@@ -102,7 +126,7 @@ function secCss(s) {
       if (!on.length) continue;
       if (!on.includes(v)) { css += `${id}{display:none}\n`; continue; }
       const at = e.an && e.an !== 'count' && whenOf(e), z = e.type === 'image' && /scale/.test(e.hv?.tf || '') ? '>img' : '';
-      css += `${id}{${outerCss(e, g, U, v, true)}${up.has(b.id) ? 'z-index:1' : ''}}\n${id}>.i{${innerCss(e, g, U)}${at && at !== 'hover' ? `animation:${animValue({ ...e, at })};` : ''}${e.hv && !z ? `transition:all ${num(e.hd, .25)}s ${cv(e.he || 'ease')};` : ''}}\n`;
+      css += `${id}{${outerCss(e, g, U, v, true)}${up.has(b.id) ? 'z-index:1' : ''}}\n${id}>.i{${innerCss(e, g, U)}${slack(e, g)}${at && at !== 'hover' ? `animation:${animValue({ ...e, at })};` : ''}${e.hv && !z ? `transition:all ${num(e.hd, .25)}s ${cv(e.he || 'ease')};` : ''}}\n`;
       if (e.hv) { css += z ? `${id}>.i>img{transition:transform ${num(e.hd, .4)}s ease}\n@media(hover:hover){${id}:hover>.i>img,${id}.hov>.i>img{transform:${cv(e.hv.tf)}}}\n` : `@media(hover:hover){${id}:hover>.i,${id}.hov>.i{${hoverCss(e.hv, U)}}}\n`; }
       if (e.sc) css += `${id}>.i{transition:all .3s}\n.scr ${id}>.i{${hoverCss(e.sc, U)}}\n`;
       if (e.lp?.an) css += `${id}{animation:${animValue({ ...e.lp, at: 'loop' })}${e.lp.ao ? `;transform-origin:${cv(e.lp.ao)}` : ''}}\n`;
@@ -116,7 +140,7 @@ function secCss(s) {
 // Ответ под вопросом: свёрнут, раскрывается нажатием.
 const foldHtml = e => e.fold?.t ? `<span class="fd" style="width:${U(num(e.fold.w, e.w))};font-size:${U(num(e.fold.size, 16))};color:${color(e.fold.color || '@ink')};font-weight:${num(e.fold.weight, 400)};line-height:${num(e.fold.lh, 1.5)}"><span>${esc(e.fold.t)}</span></span>` : '';
 function secHtml(s, i, src, live) {
-  const maps = mapsOf(s), SL = slots(), DD = dropFor(s, maps);
+  const maps = mapsOf(s), SL = slots(), DD = dropFor(s, maps), HO = hrefOwner(s, SL);
   return `<section class="s" id="b-${s.id}"><span id="${esc(secAnchor(s, i))}"></span><div class="c">\n` + s.els.map(e => {
     const on = seenOn(s, e, maps); if (!on.length) return '';
     const tag = e.type === 'text' ? autoTag(e) : 'div', l = !['form', 'html'].includes(e.type) && href(e.link);
@@ -124,7 +148,7 @@ function secHtml(s, i, src, live) {
     // Если текст или картинка на устройствах разные, в разметке лежат все варианты, CSS показывает нужный.
     const kinds = new Map(); for (const v of on) { const c = content(eff(e, v), src, live); kinds.set(c, [...(kinds.get(c) || []), KEY[v]]); }
     const seen = on.some(v => { const q = eff(e, v); return q.an && q.an !== 'count' && ['scroll', 'load'].includes(whenOf(q)); }), key = k => `${s.id}-${k}`, act = (e.ctl?.[1] ? ` data-ctl="${esc(e.ctl[0])}" data-to="${esc(key(e.ctl[1]))}"` : '') + (e.cd ? /^tabs?$/.test(e.cd[0]) ? ` data-tab="${esc(key(e.cd[0]))}" data-i="${num(e.cd[1])}" data-p="${esc(e.cd[2])}"${e.tabTo ? ` data-to="${esc(key(e.tabTo))}"` : ''}${e.tabOn != null ? ` data-on="${num(e.tabOn)}"` : ''}` : ` data-car="${esc(key(e.cd[0]))}" data-i="${num(e.cd[1])}" data-p="${esc(e.cd[2])}"` : '') + (e.slider ? ` data-slider="${esc(key('hero'))}"` : '') + (e.hg ? ` data-h="${esc(key(e.hg))}"` : '') + (on.some(v => eff(e, v).an === 'count') ? ' data-count' : '') + (e.sc ? ' data-scr' : '') + (e.fix ? ' data-fix' : '') + (e.scrub ? ` data-scrub="${esc(JSON.stringify(e.scrub.map(q => q.map(n => num(n)))))}"` : '') + (e.tw?.w?.length ? ` data-words="${esc(JSON.stringify({ w: e.tw.w, k: e.tw.k, ms: num(e.tw.ms, 90), hold: num(e.tw.hold, 1500) }))}"` : '') + (e.fk ? ` data-fold="${esc(key(e.fk))}"` : '') + (DD[e.id] ? ` data-dd="${DD[e.id]}" aria-haspopup="true" aria-expanded="false"` : '');
-    return `<${tag} class="e t-${e.type}" id="${e.id}"${SL[e.id] ? ` data-slot="${SL[e.id]}"` : ''}${seen ? ' data-seen' : ''}${act}>${[...kinds].map(([c, k]) => `<${name} class="i"${kinds.size > 1 ? ` data-on="${k.join(' ')}"` : ''}${attrs}>${c}${foldHtml(e)}</${name}>`).join('')}</${tag}>`;
+    return `<${tag} class="e t-${e.type}" id="${e.id}"${SL[e.id] ? ` data-slot="${SL[e.id]}"` : ''}${HO[e.id] ? ` data-href-of="${HO[e.id]}"` : ''}${seen ? ' data-seen' : ''}${act}>${[...kinds].map(([c, k]) => `<${name} class="i"${kinds.size > 1 ? ` data-on="${k.join(' ')}"` : ''}${attrs}>${c}${foldHtml(e)}</${name}>`).join('')}</${tag}>`;
   }).filter(Boolean).join('\n') + menuHtml(s, maps) + '\n</div></section>';
 }
 // Элементы вместе с тем, как они выглядят на каждом устройстве, где видны.
@@ -163,12 +187,14 @@ function leftovers() {
   };
 }
 // Места для данных из админки: у каждого текста, фото, видео и ссылки свой понятный код.
+// Узор, подложка, логотип и мелкий значок приходят с макетом, а не из админки.
+const decor = (e, a) => !e.slider && (/(^|[^a-z])bg([^a-z]|$)|pattern|texture|overlay|background|logo|shape/i.test(a?.name || '') && a?.mime !== 'image/jpeg' || e.w < 60 && e.h < 60);
 function slots() {
   const out = {}; if (!P.admin.fill) return out; const count = {}, flat = t => (t || '').replace(/\s+/g, ' ').trim().toLowerCase();
   // Название школы стоит в шапке, на первом экране и в подвале: это одно место.
   const ends = [P.sections.slice(0, 2), P.sections.slice(-1)].map(l => new Set(l.flatMap(s => s.els).filter(e => e.type === 'text' && !e.link && e.size > 17).map(e => flat(e.text)))), school = P.sections.length > 2 ? [...ends[0]].filter(t => ends[1].has(t)) : [];
   P.sections.forEach((s, i) => { const role = s.roles?.find(r => !['header', 'footer'].includes(r)) || s.roles?.[0] || slug(s.anchor || '') || 'block-' + (i + 1), known = []; for (const e of s.els) {
-    const a = P.assets[e.asset], kind = e.type === 'text' ? /^[\d$%.,:\s]+$/.test(e.text || '') ? 'number' : /^h[1-6]$/.test(e.tag || '') ? 'title' : e.link ? 'link' : 'text' : e.type === 'button' ? 'button' : e.type === 'video' ? 'video' : e.type === 'image' && a?.mime !== 'image/svg+xml' ? 'photo' : '';
+    const a = P.assets[e.asset], kind = e.type === 'form' ? 'form' : e.type === 'text' ? /^[\d$%.,:\s]+$/.test(e.text || '') ? 'number' : /^h[1-6]$/.test(e.tag || '') ? 'title' : e.link ? 'link' : 'text' : e.type === 'button' ? 'button' : e.type === 'video' ? 'video' : e.type === 'image' && a?.mime !== 'image/svg+xml' && !decor(e, a) ? 'photo' : '';
     if (!kind) continue; if (e.type === 'text' && school.includes(flat(e.text))) { out[e.id] = 'school-name'; continue; } const on = DEV.filter(v => shown(e, v) && !over(s, v).hide), key = e.text ? e.text.replace(/\s+/g, ' ').trim().toLowerCase() : e.asset;
     // Тот же текст или фото, нарисованные отдельно для другого устройства, это одно место.
     const twin = known.find(q => q.key === key && !q.on.some(v => on.includes(v))); if (twin) { out[e.id] = twin.slot; twin.on.push(...on); continue; }
@@ -204,11 +230,12 @@ function buildPackage() {
     if (a) files.push({ path: p, data: a.data });
     return { name: r.name, url: r.url, note: r.note, file: p };
   });
+  const siteJs = (P.once ? "document.documentElement.dataset.once='';\n" : '') + SITE_JS();
   const src = pre => id => path[id] ? pre + path[id] : '';
   files.push(
     { path: 'index.html', text: shell(fontLinks() + '<link rel="stylesheet" href="style.css">\n<script src="script.js"></script>', P.sections.map((s, i) => secHtml(s, i, src(''), true)).join('\n')) },
     { path: 'style.css', text: [fontFaces(src('')), SITE_CSS(), keyframes(usedAnims(P.sections)), ...P.sections.map(s => `/* ${s.name.replace(/\*\//g, '')} */\n` + secCss(s))].join('\n') },
-    { path: 'script.js', text: SITE_JS() });
+    { path: 'script.js', text: siteJs });
   const plan = P.sections.map((s, i) => {
     const maps = mapsOf(s), base = `${nn(i + 1)}-${slug(s.name) || 'block'}`, file = `sections/${base}.html`;
     files.push({ path: file, text: `<!-- ${s.name.replace(/--/g, '-')}. Общие стили и скрипт: style.css и script.js -->\n<style>\n${keyframes(usedAnims([s]))}\n${secCss(s)}</style>\n${secHtml(s, i, src('../'), true)}\n` });
@@ -227,10 +254,15 @@ function buildPackage() {
       }).filter(Boolean)
     };
   });
+  const data = dataOf(plan, path);
   files.push(
-    { path: 'layout.json', text: JSON.stringify({ name: P.name, widths: { desktop: PAGE.d, tablet: PAGE.t, phone: PAGE.m }, media: { desktop: MEDIA.d, tablet: MEDIA.t, phone: MEDIA.m }, theme: P.theme, font: fontCss(''), sections: plan }, null, 2) },
-    { path: 'PROMPT.md', text: promptText(plan, refs) }, { path: 'TZ.md', text: specText(plan) },
-    { path: 'CLAUDE.md', text: 'Задание лежит в файле PROMPT.md. Прочитай его целиком и выполни.\n' },
+    { path: 'layout.json', text: JSON.stringify({ name: P.name, widths: { desktop: PAGE.d, tablet: PAGE.t, phone: PAGE.m }, media: { desktop: MEDIA.d, tablet: MEDIA.t, phone: MEDIA.m }, theme: P.theme, font: fontCss(''), data, sections: plan }, null, 2) },
+    { path: 'PROMPT.md', text: promptText(plan, refs, data, path) }, { path: 'TZ.md', text: specText(plan) }, { path: 'FILES.md', text: filesText(plan, path) },
+    { path: 'data.json', text: JSON.stringify(data, null, 2) }, ...(P.admin.fill ? [{ path: 'DATA.md', text: dataText(data, plan) }] : []), ...plan.map((s, i) => ({ path: cardOf(s), text: blockText(s, i, plan) })),
+    { path: 'tools.py', text: TOOLS_PY }, { path: 'check.js', text: checkText(plan) },
+    // Общая часть для вставки блоков по одному: стили и скрипт, которые нужны всем.
+    { path: 'sections/00-common.html', text: `<!-- Общие стили и скрипт. Вставить один раз, перед всеми блоками -->\n${fontLinks()}<style>\n${fontFaces(src('../'))}\n${SITE_CSS()}\n</style>\n<script>\n${siteJs}\n</script>\n` },
+    { path: 'CLAUDE.md', text: 'Задание лежит в файле PROMPT.md. Прочитай его целиком и выполняй по шагам, с первого до последнего.\n' },
     // Файлы уже лежат в assets/, второй раз внутрь проекта их не кладём: архив легче на треть.
     { path: 'project.sitebuilder', text: JSON.stringify({ ...P, assets: Object.fromEntries(Object.entries(P.assets).map(([k, a]) => [k, path[k] ? { ...a, data: undefined, file: path[k] } : a])) }) });
   return files;
@@ -265,101 +297,13 @@ function behaviour() {
   const D = P.sections.filter(s => drops(s, mapsOf(s)).length); if (D.length) L.splice(M.length ? 1 : 0, 0, `**Выпадающие списки.** Ссылка с \`data-dd\` открывает список \`.dd\` при наведении, нажатии и с клавиатуры.${P.admin.fill ? ' Подпункты вида «Page 1» временные: настоящие приходят из админки, места отмечены `data-slot` вида `header-link-2-sub-1`. Если подпунктов нет, убери и список, и стрелочку у ссылки.' : ''} Блоки: ${D.map(s => s.name).join(', ')}.`);
   return L.length ? `## Как сайт себя ведёт\n\nВсё это уже работает в эталоне: открой \`index.html\` и попробуй. Перенеси вместе с \`script.js\`, не заменяй своими эффектами.\n\n${bullets(L)}\n- Если в системе включено «Уменьшить движение», анимации отключаются. На снимках в \`reference/\` движение остановлено нарочно.\n\n` : '';
 }
-function promptText(plan, refs) {
-  const q = leftovers(), kind = GOAL[P.admin.kind] ? P.admin.kind : 'repeat', list = (t, a) => a.length ? `\n${t}\n\n${bullets(a)}\n` : '';
-  const notes = [...plan.filter(s => s.note).map(s => `**${s.name}**: ${s.note.replace(/\n/g, ' ')}`), ...plan.flatMap(s => s.elements.filter(e => e.note).map(e => `**${s.name}**, \`#${e.id}\`${e.style.text ? ` («${e.style.text.split('\n')[0].slice(0, 50)}»)` : ''}: ${e.note.replace(/\n/g, ' ')}`))];
-  const forms = plan.filter(s => s.elements.some(e => e.type === 'form')).map(s => s.name);
-  return `# Задание: ${P.name}
-
-${GOAL[kind]()}
-
-Дизайн готов и утверждён. Ничего не улучшай, не переставляй и не переписывай: результат должен совпасть с эталоном на компьютере, планшете и телефоне.
-${P.admin.fill ? `
-## Что берётся из админки
-
-Архив задаёт блоки: раскладку, размеры, отступы, формы, рамки, фоны и поведение на трёх устройствах. Это повтори точно.
-Содержимое приходит из админки по ID: тексты, цвета, фото, видео, быстрые ссылки, новости и события. В архиве на их месте заглушки.
-
-- Каждое такое место отмечено атрибутом \`data-slot\` в HTML, полем \`slot\` в \`layout.json\` и кодом в \`TZ.md\`, например \`news-photo-1\`. Подставь туда данные из админки по ID, которые дал пользователь.
-- Если для места нет ID, оставь заглушку и перечисли такие места в конце. Сам данные не придумывай.
-- Цвета сайта собраны в \`layout.json\`, поле \`theme\`. Цвета из админки ставь вместо них во всех местах, где они использованы, в том числе внутри SVG.
-- Фото из админки вписывай в ту же рамку: размер, форму, скругление и способ заполнения не меняй.
-- Если настоящий текст длиннее заглушки, блок растёт вниз, а шрифт и ширина остаются прежними. Это уже делает \`script.js\`: он сдвигает всё, что ниже, и растит подложку. Ничего переделывать не нужно.
-- Место \`school-name\` встречается несколько раз: это название школы, подставь его везде.
-${Object.values(slots()).some(v => /^links-photo-/.test(v)) ? '- У быстрых ссылок номера совпадают: \`links-photo-2\` относится к \`links-link-2\`.\n' : ''}- Карточка быстрой ссылки нажимается целиком: ссылка повторена на её подложке и картинке. Адрес из админки ставь на все части карточки.
-- Заголовок страницы, язык и описания картинок тоже возьми из админки, если они там есть.
-- Форму SVG не перерисовывай. Меняй в них только цвета темы${otherColors() ? '. Цвета вне темы перечислены в \`TZ.md\`, их оставь' : ''}.
-- Стрелки, поиск, пауза, точки под слайдером, а иногда и кнопка меню нарисованы картинками. Листание, паузу и меню уже выполняет \`script.js\`. Поиск и видео подключи к админке и сохрани вид, а если их там нет, оставь картинку и перечисли такие места в конце.
-- Если новости, события или ссылки приходят списком, бери за образец первую карточку и шаг между карточками. Если приходят по одной, заполняй места по номерам.
-` : ''}${P.admin.notes?.trim() ? `\n## Пожелания пользователя\n\n${P.admin.notes.trim()}\n` : ''}${notes.length ? `\n## Задачи по конкретным местам\n\n${bullets(notes)}\n` : ''}
-## Что в архиве
-
-- \`index.html\`, \`style.css\`, \`script.js\`: готовый рабочий сайт. Это эталон.
-- \`reference/desktop\`, \`reference/tablet\`, \`reference/phone\`: снимки эталона, каждый блок отдельно, телефон вдвое крупнее. Высокий блок разрезан сверху вниз: \`02-news.png\`, продолжение \`02-news-2.png\`, \`02-news-3.png\`. Если файла \`.png\` нет, рядом лежит такой же \`.jpg\`. \`page.png\` это уменьшенная страница целиком, по ней видно только порядок блоков.
-- Числа бери из \`style.css\`, \`layout.json\` и \`TZ.md\`, а не на глаз со снимка. Снимки нужны для сверки.
-- \`TZ.md\`: описание каждого блока с размерами на трёх устройствах.
-- \`layout.json\`: те же данные для программы, со всеми стилями.
-- \`sections/\`: код каждого блока отдельно. Пути к файлам начинаются с \`../assets/\`.
-- \`assets/\`: SVG, картинки, видео и шрифты.
-${refs.length ? '- `examples/`: чужие сайты, на которые ориентировался пользователь. Это не материалы для сайта.\n' : ''}- \`project.sitebuilder\`: исходник для программы «Сборщик сайтов». Читать его не нужно.
-
-${behaviour()}## Порядок работы
-
-1. Прочитай \`TZ.md\` и посмотри снимки в \`reference/\`.
-2. ${kind === 'admin' ? 'Проверь, что умеет админка. Если есть редактируемые блоки, собери тексты и картинки в них. Если точного вида так не добиться, вставляй код из `sections/`.' : kind === 'into' ? 'Перенеси блоки на компоненты и стили проекта, сохранив вид. Если компонент проекта выглядит иначе, прав эталон.' : 'Бери за основу готовый код из архива. Если нужна другая технология, перенеси его, сохранив вид.'}
-3. Подключи файлы из \`assets/\` как есть, SVG не перерисовывай.
-4. Подключи \`style.css\` и \`script.js\` один раз на страницу. Все размеры зависят от переменной \`--u\`, без неё раскладка рассыплется.
-5. Открой результат на ширине 1440, 834 и 390, сними каждый блок тем же размером и сравни со снимком из \`reference/\` по одному блоку за раз. Мелкие места увеличивай. Запиши отличия, исправь, сними снова и так до совпадения. В конце приложи свои снимки трёх устройств.
-${kind === 'repeat' ? '' : '6. Работай в черновике. Перед публикацией и изменением существующих страниц спроси пользователя.\n'}
-## Когда работа принята
-
-- Порядок, размеры и места элементов совпадают с эталоном на всех трёх ширинах, расхождение не больше 2 px.${P.admin.fill ? ' Исключение: блок, который вырос под настоящий текст.' : ''}
-- ${P.admin.fill ? 'Там, где данных из админки ещё нет, тексты совпадают с эталоном дословно. Цвета' : 'Тексты совпадают дословно, цвета'}, шрифты, скругления и тени те же.
-- То, что скрыто или изменено только на одном устройстве, скрыто или изменено только там.
-- Анимации, наведение, листание и вкладки работают так же и запускаются в тот же момент. Прокрути страницу вниз, вверх и снова вниз: ${P.once ? 'появление играет один раз' : 'появление должно сыграть каждый раз'}. Ссылки ведут туда же.
-- Меню открывается и закрывается на планшете и телефоне, все пункты видны и читаются.
-- Нет горизонтальной прокрутки.
-- В конце перечисли, что совпало, а что не удалось повторить и почему.
-
-## Важно
-
-- Не придумывай отзывы, цифры, цены и контакты.
-${forms.length ? `- Формы (${forms.join(', ')}) сейчас никуда не отправляются. Спроси, куда слать заявки.\n` : ''}${fontNote()}${list('Остались тексты-заготовки. Перенеси как есть и спроси, чем заменить:', counted(q.texts))}${list('Не хватает картинок, на их месте серый прямоугольник:', q.images)}${list('Программа заметила. Перенеси как в эталоне и спроси, что с этим делать:', counted(checks().filter(c => !['Текст из заготовки', 'Нет картинки', 'Куда слать заявки?'].includes(c.kind)).map(c => `${c.kind}. ${c.text}`)))}${list('Блоки разобраны с других сайтов. Спроси, чем заменить чужие тексты, фото и логотипы:', q.borrowed)}${list('Lottie-анимации, для них нужен плеер. Файл указан в атрибуте data-lottie:', q.lottie)}${refs.length ? `\n## Примеры\n\n${bullets(refs.map(r => `${r.name}${r.url ? ` (${r.url})` : ''}${r.file ? `, \`${r.file}\`` : ''}${r.note?.trim() ? ': ' + r.note.trim().replace(/\n/g, ' ') : ''}`))}\n` : ''}`;
-}
+// Цвет, который отличается от цвета темы на волосок, это тот же цвет. Так же считает tools.py.
+const twinHex = (a, b) => [1, 3, 5].every(i => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) < 5);
 // Цвета, которые записаны в макете напрямую и от темы не зависят.
 function otherColors() {
-  if (!P.admin.fill) return ''; const T = new Set(Object.values(P.theme).map(v => String(v).toLowerCase())), n = {}, put = c => { c = c.toLowerCase(); if (!T.has(c) && !['#ffffff', '#000000'].includes(c)) n[c] = (n[c] || 0) + 1; };
+  if (!P.admin.fill) return ''; const T = Object.values(P.theme).filter(v => HEX6.test(v)), n = {}, put = c => { c = c.toLowerCase(); if (!T.some(t => twinHex(t, c)) && !['#ffffff', '#000000'].includes(c)) n[c] = (n[c] || 0) + 1; };
   for (const e of looks(P.sections)) { for (const k of ['color', 'bg', 'bc']) (String(e[k] || '').match(/#[0-9a-f]{6}/gi) || []).forEach(put); const a = P.assets[e.asset]; if (a?.mime === 'image/svg+xml' && a.data.length < 40000) [...new Set(atob(a.data).match(/#[0-9a-f]{6}/gi) || [])].forEach(put); }
   const L = Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 14).map(q => `\`${q[0]}\``); return L.length ? ` Цвета вне темы, от админки не зависят: ${L.join(', ')}.` : '';
-}
-function specText(plan) {
-  const cell = s => String(s).replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' / '), NAMES = Object.fromEntries(DEV.map(v => [KEY[v], VIEWS[v]]));
-  const pos = g => g === 'hidden' ? 'скрыт' : `x ${g.x}, y ${g.y}, ${g.w}×${g.h}${g.fontSize ? `, шрифт ${g.fontSize}` : ''}`;
-  const anim = a => a ? `${animLabel(a.name)}, ${TRIGGERS[a.when].toLowerCase()}, ${a.seconds} с${a.delay ? `, задержка ${a.delay} с` : ''}` : 'нет';
-  const show = (k, v) => k === 'animation' ? anim(v) : k === 'ranges' ? (v || []).map(q => `«${cell(q.t ?? q.text ?? '')}» ${Object.entries(q).filter(([f]) => !['t', 'text'].includes(f)).map(([f, x]) => `${f}: ${x}`).join(', ')}`).join('; ') || 'нет' : v == null ? 'нет' : cell(v);
-  const RU = { mirror: 'отражение', text: 'текст', color: 'цвет', fontFamily: 'шрифт', fontWeight: 'толщина', lineHeight: 'высота строки', letterSpacing: 'разрядка', textAlign: 'выравнивание', underline: 'подчёркивание', italic: 'курсив', uppercase: 'прописные', background: 'фон', radius: 'скругление', border: 'рамка', shadow: 'тень', opacity: 'прозрачность', rotate: 'поворот', objectFit: 'заполнение', objectPosition: 'кадр', animation: 'анимация', borderStyle: 'вид рамки', textShadow: 'тень текста', textGradient: 'градиент текста', filter: 'фильтр', backdrop: 'размытие под элементом', blend: 'наложение', clip: 'обрезка', singleLine: 'в одну строку', hover: 'при наведении', afterScroll: 'после прокрутки', fixedOnScreen: 'закреплён на экране', ranges: 'части текста' };
-  return `# ТЗ: ${P.name}
-
-Размеры в пикселях макета: компьютер ${PAGE.d}, планшет ${PAGE.t}, телефон ${PAGE.m}. x и y отсчитываются от левого верхнего угла блока, центр страницы: ${PAGE.d / 2}, ${PAGE.t / 2} и ${PAGE.m / 2}.
-
-| Устройство | Когда включается | Масштаб |
-|---|---|---|
-${DEV.map(v => `| ${VIEWS[v]} | \`${MEDIA[v]}\` | ширина экрана / ${PAGE[v]}, не больше ${UMAX[v]} |`).join('\n')}
-
-Цвета сайта: ${Object.entries(P.theme).filter(([, v]) => /^#/.test(v)).map(([k, v]) => `${k} \`${v}\``).join(', ')}. Шрифт сайта: \`${fontCss('')}\`.${otherColors()}
-
-${plan.map((s, i) => `## ${i + 1}. ${s.name}
-
-Код: \`${s.file}\`. Снимок: \`reference/<устройство>/${s.shot}\`. Якорь: \`#${s.anchor}\`.${s.note ? `\nЗадача: ${s.note.replace(/\n/g, ' ')}` : ''}
-
-${bullets(Object.keys(NAMES).map(k => `${NAMES[k]}: ${s[k] === 'hidden' ? 'блок скрыт' : `высота ${s[k].height}, фон \`${s[k].background}\`${s[k].sticky ? ', закреплён сверху' : ''}${s[k].menu ? `, кнопка меню x ${s[k].menu.x}, y ${s[k].menu.y}, ${s[k].menu.w}×${s[k].menu.h}, под ней: ${s[k].menu.links.map(l => l.text + (l.sub ? ` (${l.sub.join(', ')})` : '')).join(', ')}, панель: фон \`${s[k].menu.panel.bg}\`, текст \`${s[k].menu.panel.ink}\`, размер ${s[k].menu.panel.size}, ширина ${s[k].menu.panel.w || 'весь экран'}, появление: ${({ right: 'справа', left: 'слева', drop: 'сверху', fade: 'плавно', zoom: 'с увеличением' })[s[k].menu.panel.mv]} (вид открытого меню: \`reference/${k}/menu-open.png\`)` : ''}`}`))}
-
-| Элемент | Компьютер | Планшет | Телефон |
-|---|---|---|---|
-${s.elements.map(e => `| \`#${e.id}\` ${TYPES[e.type].toLowerCase()}${e.slot ? ` \`${e.slot}\`` : ''}${e.style.text ? ` «${cell(e.style.text)}»` : ''} | ${pos(e.desktop)} | ${pos(e.tablet)} | ${pos(e.phone)} |`).join('\n')}
-
-${bullets(s.elements.map(e => `\`#${e.id}\`: ${[...Object.entries(e.style).filter(([k, v]) => v != null && k !== 'text' && !(k === 'fontFamily' && v === fontCss(''))).map(([k, v]) => `${RU[k]} ${show(k, v)}`), e.tag && `тег ${e.tag}`, e.link && `ссылка ${e.link}`, e.card && `карточка ${e.card.index} набора ${e.card.set}`, e.control && `управление: ${({ next: 'вперёд', prev: 'назад', pause: 'пауза' })[e.control.action] || e.control.action}`, e.slides?.length && `слайды: ${e.slides.join(', ')}`, e.submenu && `подпункты: ${e.submenu.map(q => cell(q.text)).join(', ')}`, e.words && `слова по очереди: ${e.words.w.map(cell).join(', ')}`, e.answer && `ответ по нажатию «${cell(e.answer)}»`, e.onScroll && 'движется вслед за прокруткой', e.loop && `постоянно движется: ${animLabel(e.loop.name)}, ${e.loop.seconds} с`, e.alt && `описание «${cell(e.alt)}»`].filter(Boolean).join('; ') || 'без особых стилей'}${Object.keys(NAMES).filter(k => e[k].changes).map(k => `. **${NAMES[k]}, отличия:** ${Object.entries(e[k].changes).map(([f, v]) => `${RU[f]} ${show(f, v)}`).join('; ')}`).join('')}`))}
-`).join('\n')}`;
 }
 // Кнопка «Сохранить»: весь сайт, исходник и промт собираются в один ZIP прямо на этом Mac.
 const ASK_CLAUDE = 'Во вложении ZIP с сайтом. Распакуй его, прочитай PROMPT.md и выполни задание целиком. Результат должен совпасть с эталоном на компьютере, планшете и телефоне.';

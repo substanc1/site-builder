@@ -642,10 +642,17 @@ enum Library {
     static func lighten(_ root: URL) throws {
         let fm = FileManager.default, size = { (u: URL) in (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
         let all = (fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey])?.allObjects as? [URL] ?? [])
-        var total = all.reduce(0) { $0 + size($1) }
+        var total = all.reduce(0) { $0 + size($1) }, renamed: [String] = []
         for u in all.filter({ $0.path.contains("/reference/") && $0.pathExtension == "png" }).sorted(by: { size($0) > size($1) }) where total > 28_000_000 {
             guard let d = try? Data(contentsOf: u), let j = NSBitmapImageRep(data: d)?.representation(using: .jpeg, properties: [.compressionFactor: 0.9]), j.count < d.count else { continue }
             try j.write(to: u.deletingPathExtension().appendingPathExtension("jpg")); try fm.removeItem(at: u); total -= d.count - j.count
+            renamed.append(u.pathComponents.suffix(3).joined(separator: "/"))
+        }
+        // В задании имена снимков должны быть настоящими.
+        for u in all where u.pathExtension == "md" && !renamed.isEmpty {
+            var t = try String(contentsOf: u, encoding: .utf8)
+            for n in renamed { t = t.replacingOccurrences(of: "`\(n)`", with: "`\(n.dropLast(3))jpg`") }
+            try t.write(to: u, atomically: true, encoding: .utf8)
         }
     }
     private func canvas(_ w: Double, _ h: Double) -> NSBitmapImageRep? {

@@ -15,9 +15,52 @@ const eff = (e, v) => ({ ...e, ...over(e, v) });
 const shown = (e, v) => !e.hidden && !over(e, v).hide;
 // Проекты первой версии хранили телефон в m и mh.
 function migrate(p) {
+  // Значок с двумя одинаковыми свойствами в <svg> браузер картинкой не показывает. Верное то, что стоит дальше: оно из самого значка.
+  for (const a of Object.values(p.assets || {})) if (a.mime === 'image/svg+xml' && a.data?.length < 2e5) { try { const x = atob(a.data), y = x.replace(/<svg\b[^>]*>/, h => { const seen = {}, A = [...h.matchAll(/\s([\w:-]+)=("[^"]*"|'[^']*')/g)]; A.forEach((m, i) => { seen[m[1]] = i; }); return A.length === Object.keys(seen).length ? h : '<svg' + A.filter((m, i) => seen[m[1]] === i).map(m => m[0]).join('') + (/\/>$/.test(h) ? '/>' : '>'); }); if (y !== x) a.data = btoa(y); } catch { } }
   for (const s of [...p.sections, ...(p.presets || []).map(q => q.section || q)]) {
     if (s.mh) { own(s, 'm').h = s.mh; delete s.mh; }
     for (const e of s.els || []) { if (e.m && typeof e.m === 'object') e.o = { ...e.o, m: { ...e.m } }; delete e.m; }
+    // Слайдер листает фото, а не узор или подложку: переносим его на самое крупное фото блока.
+    for (const e of s.els || []) { const a = p.assets?.[e.asset]; if (!e.slider || !a || a.mime === 'image/jpeg') continue; const slides = e.slides || []; delete e.slider; delete e.slides;
+      const to = s.els.filter(q => q.type === 'image' && !q.cd && !q.hidden && p.assets[q.asset]?.mime === 'image/jpeg' && q.w > 300 && q.h > 200).sort((q, z) => z.w * z.h - q.w * q.h)[0]; if (to && !to.slider) { to.slider = 1; const L = slides.filter(id => id !== to.asset); if (L.length) to.slides = L; } }
+    sets(s); alts(s, p);
+  }
+}
+// Описания картинок для незрячих. Служебные имена групп макета (hero, links, footer) никому ничего не говорят:
+// у логотипа это название школы рядом, у картинки-ссылки подпись рядом, украшение описания не имеет.
+const GROUPNAME = /^(hero|header|footer|partners?|news|events?|stats|links?|about|photo|video|bg|group)$/i;
+function alts(s, p) {
+  const L = s.els || [], T = L.filter(e => e.type === 'text' && e.text?.trim()), one = t => t.replace(/\s+/g, ' ').trim(), at = p.sections.indexOf(s), edge = at === 0 || at === 1 || at === p.sections.length - 1;
+  const gap = (a, b) => Math.hypot(Math.max(0, b.x - a.x - a.w, a.x - b.x - b.w), Math.max(0, b.y - a.y - a.h, a.y - b.y - b.h)), near = (e, A, d) => A.map(q => [gap(e, q), q]).filter(q => q[0] < d).sort((a, b) => a[0] - b[0])[0]?.[1];
+  for (const e of L) { if (e.type !== 'image' || !e.alt) continue; const alt = one(e.alt), group = GROUPNAME.test(alt);
+    if (/logo/i.test(e.name + ' ' + (p.assets?.[e.asset]?.name || '')) && Math.min(e.w, e.h) >= 45 && !/^partner/i.test(alt)) {
+      if (!group && !T.some(q => one(q.text) === alt)) continue;
+      const name = edge && near(e, T.filter(q => !q.link && q.size >= 20 && one(q.text).length < 70 && /\p{L}{3}/u.test(q.text)), 60); e.alt = name ? one(name.text) : edge ? 'School logo' : '';
+    } else if (/^partner/i.test(alt)) e.alt = 'Partner logo';
+    else if (group) { const q = e.link && near(e, L.filter(q => (q.type === 'text' || q.type === 'button') && q.text?.trim() && (!e.cd || !q.cd || q.cd[0] === e.cd[0] && q.cd[1] === e.cd[1])), 120); e.alt = q ? one(q.text).slice(0, 80) : e.link ? 'Link' : ''; }
+  }
+}
+// Стрелки листают только одинаковые карточки. Кнопки из разных мест и карточки другого вида в один набор не входят.
+function sets(s) {
+  const L = s.els || [], turn = e => e.ctl?.[1] && e.ctl[1] !== 'hero';
+  for (const k of new Set(L.filter(turn).map(e => e.ctl[1]))) {
+    const C = L.filter(e => turn(e) && e.ctl[1] === k), off = () => { for (const e of C) if (e.ctl[0] === 'pause' && L.some(q => q.slider)) e.ctl[1] = 'hero'; else delete e.ctl; };
+    if (/^(but|bt|btn|button)s?\b/i.test(k) || C.every(e => e.ctl[0] === 'pause')) { off(); continue; }
+    if (L.some(e => e.tabTo === k)) continue;
+    // Карточка это элементы с одним номером. Если номер занят дважды, это две карточки из соседних групп: делим по расстоянию.
+    const all = L.filter(e => e.cd?.[0] === k), D = all.filter(e => shown(e, 'd') && e.w), cards = [], join = (b, e) => [Math.min(b[0], e.x), Math.min(b[1], e.y), Math.max(b[2], e.x + e.w), Math.max(b[3], e.y + e.h)];
+    for (const n of [...new Set(D.map(e => e.cd[1]))].sort((a, b) => a - b)) {
+      const E = D.filter(e => e.cd[1] === n), twice = new Set(E.map(e => e.cd[2] + e.type)).size < E.length; let P = E.map(e => ({ n, e: [e], b: [e.x, e.y, e.x + e.w, e.y + e.h] }));
+      if (!twice) P = [{ n, e: E, b: E.reduce(join, [1e9, 1e9, -1e9, -1e9]) }];
+      else for (let go = true; go;) { go = false; for (let a = 0; a < P.length && !go; a++) for (let c = a + 1; c < P.length && !go; c++) { const u = P[a].b, w = P[c].b; if (u[0] < w[2] + 12 && w[0] < u[2] + 12 && u[1] < w[3] + 12 && w[1] < u[3] + 12) { P[a] = { n, e: [...P[a].e, ...P[c].e], b: [Math.min(u[0], w[0]), Math.min(u[1], w[1]), Math.max(u[2], w[2]), Math.max(u[3], w[3])] }; P.splice(c, 1); go = true; } } }
+      cards.push(...P);
+    }
+    const near = (a, b, k) => Math.max(a, b) < Math.min(a, b) * k, G = []; for (const c of cards) { const w = c.b[2] - c.b[0], h = c.b[3] - c.b[1], g = G.find(g => near(g.w, w, 1.3) && near(g.h, h, 1.45)); if (g) g.c.push(c); else G.push({ w, h, c: [c] }); }
+    const big = G.filter(g => g.c.length > 1); if (big.length < 2) continue;
+    big.sort((a, b) => b.c.length - a.c.length).forEach((g, n) => { g.k = n ? `${k}-${n + 1}` : k; }); const far = (e, g) => Math.min(...g.c.map(({ b }) => Math.hypot(Math.max(0, b[0] - e.x - e.w, e.x - b[2]), Math.max(0, b[1] - e.y - e.h, e.y - b[3]))));
+    for (const e of C) e.ctl = [e.ctl[0], big.slice().sort((a, b) => far(e, a) - far(e, b))[0].k];
+    const same = (a, b) => a.type === b.type && a.cd[2] === b.cd[2] && (a.text || a.asset) === (b.text || b.asset), old = new Map(all.map(e => [e, e.cd]));
+    for (const e of all) { const g = big.find(g => g.c.some(c => c.e.includes(e))) || !D.includes(e) && (big.find(g => g.c.some(c => c.n === old.get(e)[1] && c.e.some(q => same({ ...q, cd: old.get(q) }, e)))) || big.find(g => g.c.some(c => c.n === old.get(e)[1]))); if (g) e.cd = [g.k, g.c.findIndex(c => c.e.includes(e) || !D.includes(e) && c.n === old.get(e)[1]), ...old.get(e).slice(2)]; else delete e.cd; }
   }
 }
 const uid = () => 'e' + Math.random().toString(36).slice(2, 9);
