@@ -229,7 +229,7 @@ def load():
     base = json.loads(read('layout.json'))['data']
     for k in d.get('slots', {}):
         if k not in base['slots']:
-            stop('В data.json есть место «%s», которого нет на сайте. Коды мест менять нельзя, список в DATA.md.' % k)
+            stop('В data.json есть место «%s», которого нет на сайте. Коды мест менять нельзя: возьми их из исходного data.json в архиве.' % k)
     for k, v in d.get('colors', {}).items():
         if not re.fullmatch(r'#[0-9a-fA-F]{6}', str(v)):
             stop('Цвет %s записан как «%s». Нужно шесть знаков после решётки, например #1a2b3c.' % (k, v))
@@ -258,6 +258,39 @@ def out_link(tag, href):
     return tag[:-1] + ' target="_blank" rel="noopener">' if re.match(r'https?:', href) else tag
 
 
+def dress(body, text):
+    """Новый текст с оформлением старого: подчёркнутая строка остаётся подчёркнутой, неразрывное время неразрывным."""
+    lines, tag = [[]], ''
+    for m in re.finditer(r'(<span\b[^>]*>)|(</span>)|([^<]+)|(<[^>]*>)', body):
+        if m[1]:
+            if tag:
+                return html.escape(text, quote=False)
+            tag = m[1]
+        elif m[2]:
+            tag = ''
+        elif m[3]:
+            for i, s in enumerate(m[3].split('\n')):
+                if i:
+                    lines.append([])
+                if s:
+                    lines[-1].append((tag, html.unescape(s)))
+        else:
+            return html.escape(text, quote=False)
+    res = []
+    for i, s in enumerate(text.split('\n')):
+        runs = lines[i] if i < len(lines) else []
+        on = [n for n, r in enumerate(runs) if r[0]]
+        a = ''.join(r[1] for r in runs[:on[0]]) if on else ''
+        b = ''.join(r[1] for r in runs[on[0] + 1:]) if on else ''
+        if len(on) == 1 and s.startswith(a) and s.endswith(b) and len(s) > len(a) + len(b):
+            mid = s[len(a):len(s) - len(b)]
+            s = html.escape(a, quote=False) + runs[on[0]][0] + html.escape(mid, quote=False) + '</span>' + html.escape(b, quote=False)
+        else:
+            s = html.escape(s, quote=False)
+        res.append(s)
+    return '\n'.join(res)
+
+
 def fill_one(el, new, old, up):
     """Один элемент с data-slot: меняем текст, ссылку, фото или видео."""
     if el.startswith('<a '):  # пункт меню
@@ -280,7 +313,7 @@ def fill_one(el, new, old, up):
         if 'text' in new and new['text'] != old.get('text'):
             keep = body[body.index('<span class="fd"'):] if '<span class="fd"' in body else ''
             t = html.escape(new['text'], quote=False)
-            body = ('<span>%s</span>' % t if 't-button' in el[:el.index('>')] else t) + keep
+            body = ('<span>%s</span>' % t if 't-button' in el[:el.index('>')] else dress(body[:len(body) - len(keep)], new['text'])) + keep
         if new.get('href') and new['href'] != old.get('href'):
             if tag != 'a':
                 head, tag = '<a' + head[1 + len(tag):], 'a'
@@ -322,11 +355,15 @@ def fill(text, d, base, up):
             part = re.sub(r'<a\b[^>]*>', lambda a: out_link(attr(a[0], 'href', new['href']), new['href']), text[m.start():end])
             text = text[:m.start()] + part + text[end:]
     # Описания для незрячих повторяют подпись рядом: меняем и их.
+    # Всё за один проход, иначе новая подпись, равная старой соседней, поменяется второй раз.
+    q = lambda v: html.escape(v, quote=True)
+    names = {}
     for k, s in d['slots'].items():
         a, b = base['slots'][k].get('text') or '', s.get('text') or ''
         if a != b and len(a) > 2 and b:
-            q = lambda v: html.escape(v, quote=True)
-            text = re.sub(r'(\s(?:alt|aria-label)=")%s(?=": |"|: )' % re.escape(q(a)), lambda m: m[1] + q(b), text)
+            names.setdefault(q(a), q(b))
+    if names:
+        text = re.sub(r'(\s(?:alt|aria-label)=")(%s)(?=": |"|: )' % '|'.join(re.escape(a) for a in sorted(names, key=len, reverse=True)), lambda m: m[1] + names[m[2]], text)
     # Убраны все подпункты: убираем пустой список и прячем стрелочку.
     for name in re.findall(r'<div class="dd" id="([^"]+)"></div>', text):
         text = text.replace('\n<div class="dd" id="%s"></div>' % name, '')
@@ -474,9 +511,10 @@ def check(target):
     if web or target.endswith('index.html'):
         if 'name="viewport"' not in t:
             err('Нет строки viewport, на телефоне сайт будет мелким', 'добавь в <head>: <meta name="viewport" content="width=device-width,initial-scale=1">')
+    plain = html.unescape(re.sub(r'</?span\b[^>]*>', '', t))
     for k, s in base['slots'].items():
         now = d['slots'].get(k, s)
-        if now != s and now.get('text') and now['text'] != s.get('text') and html.escape(now['text'], quote=False) not in t and now['text'] not in html.unescape(t):
+        if now != s and now.get('text') and now['text'] != s.get('text') and now['text'] not in plain:
             err('На странице нет текста для места %s' % k, 'запусти python3 tools.py build ещё раз и вставь свежий код')
     folder = os.path.dirname(os.path.abspath(target))
     if not web:
@@ -563,7 +601,7 @@ ${table(['Файл или папка', 'Что это', 'Когда нужно']
 ${table(['№', 'Блок', 'Что вставлять', 'Карточка', 'Снимок для сверки'], plan.map((s, i) => [i + 1, cellOf(s.name), `\`${pasteOf(s)}\``, `\`${cardOf(s)}\``, `\`${(tilesOf(s, 'desktop')[0] || tilesOf(s, 'phone')[0] || '')}\``]))}
 
 Папка \`gotovo\` появится на шаге 3.
-
+${refs.some(r => r.note?.trim()) ? `\n## Заметки пользователя к примерам\n\nПользователь отметил, что ему понравилось на чужих сайтах. Нужное он уже поставил на сайт сам. Сам ничего не добавляй. Если заметка расходится с сайтом, напиши об этом в отчёте.\n\n${table(['Пример', 'Файл', 'Что понравилось'], refs.filter(r => r.note?.trim()).map(r => [cellOf(r.name), r.file ? `\`${r.file}\`` : r.url || '', cellOf(r.note.trim().replace(/\s*\n\s*/g, '; '))]))}\n` : ''}
 ---
 
 ## Шаг 1. Посмотри, что должно получиться
@@ -634,7 +672,9 @@ ${table(['Что умеет место, куда ставим', 'Способ'],
 **Способ А. Файлы.**
 1. Скопируй всё из папки \`gotovo\`, кроме \`paste\`: \`index.html\`, \`style.css\`, \`script.js\` и папку \`assets\` целиком.
 2. ${kind === 'into' ? 'Сначала посмотри, как в проекте устроены страницы. Сделай новую страницу по его правилам, а внутрь положи содержимое `<body>` из `gotovo/index.html` без изменений.' : 'Если в проекте своя обёртка страницы, перенеси в неё содержимое `<body>` из `gotovo/index.html` без изменений.'}
-3. Подключи \`style.css\` в \`<head>\` один раз и \`script.js\` один раз.
+3. Подключи \`style.css\` в \`<head>\` один раз и \`script.js\` один раз. Нет в \`<head>\` строки \`<meta name="viewport" content="width=device-width,initial-scale=1">\`: добавь.
+
+Пользователь назвал готовую страницу или место на ней (например, метки в коде): новую страницу не делай. Вставь содержимое \`<body>\` ровно в это место, пункт 3 выполни тоже. Всё остальное на странице, вместе с \`<title>\`, оставь как было. Чужая полоса или шапка выше сайта сдвигает его вниз, это не ошибка: напиши о ней в отчёте.
 
 **Способ Б. Блоки HTML в админке.**
 1. Загрузи в админку все файлы из \`gotovo/assets\`. Впиши их адрес в \`data.json\` (\`files_url\` или \`files\`) и повтори шаг 3.

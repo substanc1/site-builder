@@ -62,7 +62,7 @@ let aside = false; // разбираем сайт в стороне, откры�
 let joints = [];
 function join() { const L = Make.seams(P); if (L.some(q => !joints.includes(q))) Make.settle(P, joints); joints = Make.seams(P); }
 function commit() {
-  if (aside) return; join();
+  if (aside) return; join(); retint(P);
   let t = docText(); if (t === lastSnap) return; if (lastSnap && scope[view] === 'here' && !P.own?.[view]) { P.own = { ...P.own, [view]: 1 }; t = docText(); }
   if (lastSnap) undoS.push(lastSnap); if (undoS.length > 150) undoS.shift();
   redoS.length = 0; lastSnap = t; autosave(); bar();
@@ -98,6 +98,7 @@ function elHtml(e, s) {
 }
 let ups = {};
 function draw() {
+  retint(P);
   lay = {}; ups = {}; for (const s of P.sections) { const l = layout(s, view); if (view !== 'd') lay[s.id] = l; ups[s.id] = lifted(s, view, l); }
   $('#kf').textContent = keyframes(new Set([...Object.keys(ANIMS), ...P.anims.map(a => a.name)]));
   stage.style.width = PAGE[view] + 'px'; page.style.background = color('@bg'); stage.dataset.device = view;
@@ -140,9 +141,9 @@ function thumb(sec, w = 228) {
   return `<span class="thumb" style="height:${r1(h)}px;background:${esc(color(sec.bg || '@bg'))}"><span class="thumb-in" style="width:${PAGE.d}px;height:${sec.h}px;transform:scale(${r1(k * 1000) / 1000})">${sec.els.filter(e => shown(e, 'd') && e.type !== 'html' && e.type !== 'form').map(e => `<span class="e t-${e.type}" style="${esc(outerCss(e, e, px, 'd'))}"><span class="i" style="${esc(innerCss(e, e, px))}">${e.type === 'image' && !P.assets[e.asset] ? '<span class="ph"></span>' : content(e, srcOf)}</span></span>`).join('')}</span></span>`;
 }
 const presetSec = q => { if (q.section) return q.section; const [x, w] = span(q.els), y = Math.min(...q.els.map(e => e.y)), h = Math.max(...q.els.map(e => e.y + e.h)) - y; return { h: h + 80, bg: '@bg', els: q.els.map(e => ({ ...e, x: e.x - x + (PAGE.d - w) / 2, y: e.y - y + 40 })) }; };
-const refCard = r => `<div class="ref" data-ref="${r.id}">${P.assets[r.asset] ? `<img src="${srcOf(r.asset)}" alt="">` : ''}<b>${esc(r.name)}</b>
+const refCard = r => `<div class="ref" data-ref="${r.id}">${P.assets[r.asset] ? `<img src="${srcOf(r.asset)}" alt="">` : ''}<b>${esc(r.name)}</b>${r.from ? `<p class="hint">Источник: ${esc(r.from)}</p>` : ''}
   <label class="f"><span>Что взять из примера</span><textarea data-refnote="${r.id}" placeholder="Например: шапку и сетку карточек">${esc(r.note)}</textarea></label>
-  ${r.url && native ? `<button data-act="split" class="primary">Разобрать на слои</button>${r.lib && Make.cardOf(r.lib) ? '<p class="hint ok">Принят в макеты, участвует в сборке.</p>' : '<button data-act="accept" title="Блоки этого сайта начнут участвовать в сборке">Принять в макеты</button>'}` : ''}<button data-act="trace">${trace?.asset === r.asset ? 'Убрать подложку' : 'Подложить под холст'}</button><button data-act="delref">Удалить пример</button></div>`;
+  ${r.url && native ? `<button data-act="split" class="primary">Разобрать на слои</button>${r.lib && Make.cardOf(r.lib) ? '<p class="hint ok">Принят в макеты, участвует в сборке.</p>' : '<button data-act="accept" title="Блоки этого сайта начнут участвовать в сборке">Принять в макеты</button>'}` : ''}${P.assets[r.asset] ? `<button data-act="parts"${r.url ? '' : ' class="primary"'} title="Найдёт надписи, кнопки, фото и рисунки. Их можно перенести на сайт или сохранить">Разобрать картинку</button>` : ''}<button data-act="trace">${trace?.asset === r.asset ? 'Убрать подложку' : 'Подложить под холст'}</button><button data-act="delref">Удалить пример</button></div>`;
 function panel() {
   const p = $('#panel'), top = p.scrollTop, A = Object.entries(P.assets).filter(([, a]) => a.kind !== 'ref');
   if (tab === 'blocks') p.innerHTML = `<h3>Элементы</h3><div class="grid els">${Object.keys(ELEMENTS).map(k => `<button data-el="${k}">${icon(k)}<span>${k}</span></button>`).join('')}</div>
@@ -153,7 +154,7 @@ function panel() {
     ${A.length ? '' : '<p class="hint">Файлов пока нет.</p>'}<div class="assets">${A.map(([id, a]) => `<div class="as" draggable="true" data-asset="${id}" title="${esc(a.name)}">${a.kind === 'image' ? `<img src="${srcOf(id)}" alt="">` : a.kind === 'video' ? `<video src="${srcOf(id)}" muted></video>` : a.kind === 'font' ? `<span class="aa" style="${esc(`font:${a.italic ? 'italic ' : ''}${num(a.weight, 400)} 26px "${String(a.family || '').replace(/["\\]/g, '')}"`)}">Aa</span>` : ''}<b>${esc(a.name)}</b><button class="x" data-delasset="${id}" title="Удалить файл">×</button></div>`).join('')}</div>
     <h3>Мои анимации</h3>${P.anims.map(a => `<div class="row"><button data-anim="${esc(a.name)}">${esc(a.name)}</button><button class="fix" data-delanim="${esc(a.name)}" title="Удалить анимацию">×</button></div>`).join('') || '<p class="hint">Загрузите CSS-файл с @keyframes. Анимации появятся здесь и в свойствах элемента.</p>'}`;
   if (tab === 'refs') p.innerHTML = `<h3>Сайт по ссылке</h3><div class="row"><input id="refurl" placeholder="example.com" spellcheck="false"><button class="fix primary" data-act="capture" ${busy ? 'disabled' : ''}>${busy ? 'Снимаю…' : 'Снять'}</button></div>
-    <p class="hint">Приложение откроет сайт, снимет его целиком и сможет разобрать на редактируемые слои. Чужие тексты, фото и логотипы потом замените своими.</p><button data-act="refshot" class="wide">Добавить скриншот</button>
+    <p class="hint">Приложение откроет сайт, снимет его целиком и сможет разобрать на редактируемые слои. Чужие тексты, фото и логотипы потом замените своими.</p>${native ? `<h3>Dribbble</h3><div class="row"><input id="shelfq" placeholder="school website" spellcheck="false"><button class="fix primary" data-act="shelf">Найти</button></div><p class="hint">Откроется рядом с холстом, войти можно там же. Наведите на работу и нажмите «К нам на сайт» или перетащите её на холст. Чужие тексты, фото и логотипы потом замените своими.</p>` : ''}<h3>Картинка или скриншот</h3><button data-act="refshot" class="wide">Добавить скриншот</button><p class="hint">Программа найдёт на нём надписи, кнопки, фото и рисунки. Их можно перенести на сайт или сохранить в PNG и SVG.</p>
     ${trace ? `<label class="f"><span>Прозрачность подложки</span><input type="range" min="0.1" max="1" step="0.05" value="${trace.op}" id="traceop"></label>` : ''}${P.refs.map(refCard).join('')}`;
   if (tab === 'check') p.innerHTML = checkHtml();
   if (tab === 'layers') p.innerHTML = `<p class="hint">Глаз показывает и прячет слой только ${ON[view]}.</p>${view !== 'd' && P.sections.some(q => q.o?.[view] || q.els.some(e => e.o?.[view])) ? `<button data-cmd="resetDevice" class="wide">Сбросить все правки ${ON[view]}</button>` : ''}` + (P.sections.map(s => `<div class="item sec${secSel === s.id ? ' on' : ''}${secHid(s) ? ' off' : ''}" data-lsec="${s.id}"><span>${esc(s.name)}</span><button data-secup="${s.id}" title="Выше">${icon('up')}</button><button data-secdn="${s.id}" title="Ниже">${icon('down')}</button><button data-eye="${s.id}" title="Показать или скрыть ${ON[view]}">${icon(secHid(s) ? 'eyeoff' : 'eye')}</button></div>` +
@@ -497,8 +498,8 @@ const ACT = {
   blank: () => focusSec(addSection({ h: 600, els: [] }, 'Блок')), upload: () => pick('.svg,.css,.json,.html,.woff,.woff2,.ttf,.otf,image/*,video/*', true, f => addFiles(f)), impreset: () => pick('.json,.html,.htm', true, f => addFiles(f)), expreset: exportPresets, mkpreset: mkPreset, play,
   replace: () => { const e = els()[0]; pick(e.type + '/*', false, f => addFiles(f, null, e)); }, 
   undiff: () => { for (const e of sel.length ? els() : P.sections.filter(s => s.id === secSel)) for (const k of diffs(e, view)) delete own(e, view)[k]; commit(); render(); },
-  relayout: () => { const s = P.sections.find(q => q.id === secSel); s.els.forEach(e => { dropGeo(e, view); if (e.o?.[view]) delete e.o[view].hide; }); const o = own(s, view); delete o.h; delete o.baked; commit(); render(); },
-  capture: () => capture($('#refurl').value), refshot: () => pick('image/*', true, async fs => { for (const f of fs) P.refs.unshift({ id: uid(), name: f.name, url: '', note: '', asset: addAsset({ name: f.name, kind: 'ref', mime: MIME[f.name.split('.').pop().toLowerCase()] || 'image/png', data: await toB64(f) }) }); commit(); render(); }),
+  relayout: () => { const s = P.sections.find(q => q.id === secSel); s.els.forEach(e => { dropGeo(e, view); if (e.o?.[view]) delete e.o[view].hide; }); const o = own(s, view); delete o.h; delete o.baked; if (s.shot) Fit.apply([s], [view]); commit(); render(); },
+  shelf: () => call('shelf', { q: $('#shelfq').value.trim() }), capture: () => capture($('#refurl').value), refshot: () => pick('image/*', true, async fs => { for (const f of fs) P.refs.unshift({ id: uid(), name: f.name, url: '', note: '', asset: addAsset({ name: f.name, kind: 'ref', mime: MIME[f.name.split('.').pop().toLowerCase()] || 'image/png', data: await toB64(f) }) }); commit(); render(); if (fs.length === 1) ACT.parts(P.refs[0]); }), parts: r => { const a = P.assets[r.asset]; if (a) SeeUI.open({ name: r.name, mime: a.mime, data: a.data, url: r.url, ref: r.id }); },
   split: r => split(r), accept: r => accept(r), trace: r => { trace = trace?.asset === r.asset ? null : { asset: r.asset, op: .4 }; render(); }, delref: r => { P.refs = P.refs.filter(q => q !== r); if (trace?.asset === r.asset) trace = null; commit(); render(); }
 };
 document.addEventListener('click', ev => {
@@ -596,6 +597,7 @@ document.addEventListener('dragstart', ev => { const a = ev.target.closest?.('.a
 document.addEventListener('dragover', ev => ev.preventDefault());
 document.addEventListener('drop', ev => {
   ev.preventDefault(); const onStage = ev.target.closest?.('#view'), pt = onStage && P.sections.length ? toPage(ev) : onStage ? { x: PAGE.d / 2, y: 320 } : null, id = ev.dataTransfer.getData('text/x-asset');
+  if (ev.dataTransfer.getData('text/plain') === 'sitebuilder-shelf') return call('shelfDrop', P.sections.length && pt ? { y: pt.y } : {});
   const n = ev.target.closest?.('.e'), hit = n && all().find(e => e.id === n.dataset.id), target = hit && ['image', 'video'].includes(hit.type) && !eff(hit, view).asset ? hit : null;
   if (P.assets[id]) { if (!placeable(id)) return; if (target && P.assets[id].kind === target.type) { put(target, 'asset', id); commit(); render(); } else if (pt) addEls([assetEl(id)], pt); } else if (ev.dataTransfer.files.length) addFiles([...ev.dataTransfer.files], pt, target);
 });

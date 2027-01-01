@@ -79,6 +79,8 @@ label.c{display:flex;gap:8px;align-items:center;min-height:26px;margin-bottom:4p
 .br>.primary{padding:0 14px}
 .br>#upd,.br>#upd:hover{background:none;border-color:var(--ink);font-weight:600;padding:0 10px}.br>#upd:hover{background:var(--fill)}
 @media(max-width:1240px){#upd span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#upd,.br>#upd:hover{width:30px;padding:0}#state{font-size:0;gap:0;padding:6px}#mode button{min-width:92px;padding:0 12px}}
+/* Рядом открыт Dribbble: окно узкое, в шапке остаются значки. */
+@media(max-width:860px){#bar .br button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#bar .br button{width:32px;padding:0}#mode button{min-width:0;padding:0 10px}#views+.seg,#bar .bl>.seg{display:none}}
 
 /* ——— Каркас ——— */
 /* isolation: ничего из рабочей области не вылезет поверх просмотра, сборки и окон */

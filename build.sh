@@ -13,7 +13,7 @@ rm -rf ./build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/tmp/icon.iconset
 swiftc native/sign.swift -o build/tmp/sign
 [ "$(build/tmp/sign pub)" = "$(cat native/public.key)" ] || { echo "Ключ сборки не от этой программы"; exit 1; }
-compile() { swiftc -O -swift-version 5 -target "$1-apple-macos13.0" native/main.swift -o "build/tmp/$1"; }
+compile() { swiftc -O -swift-version 5 -target "$1-apple-macos13.0" native/main.swift native/eyes.swift native/shelf.swift -o "build/tmp/$1"; }
 compile arm64 & PID=$!
 compile x86_64
 wait $PID

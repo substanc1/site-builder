@@ -23,7 +23,7 @@ function migrate(p) {
     // Слайдер листает фото, а не узор или подложку: переносим его на самое крупное фото блока.
     for (const e of s.els || []) { const a = p.assets?.[e.asset]; if (!e.slider || !a || a.mime === 'image/jpeg') continue; const slides = e.slides || []; delete e.slider; delete e.slides;
       const to = s.els.filter(q => q.type === 'image' && !q.cd && !q.hidden && p.assets[q.asset]?.mime === 'image/jpeg' && q.w > 300 && q.h > 200).sort((q, z) => z.w * z.h - q.w * q.h)[0]; if (to && !to.slider) { to.slider = 1; const L = slides.filter(id => id !== to.asset); if (L.length) to.slides = L; } }
-    sets(s); alts(s, p);
+    sets(s); adopt(s, p); aim(s); alts(s, p);
   }
 }
 // Описания картинок для незрячих. Служебные имена групп макета (hero, links, footer) никому ничего не говорят:
@@ -36,8 +36,54 @@ function alts(s, p) {
     if (/logo/i.test(e.name + ' ' + (p.assets?.[e.asset]?.name || '')) && Math.min(e.w, e.h) >= 45 && !/^partner/i.test(alt)) {
       if (!group && !T.some(q => one(q.text) === alt)) continue;
       const name = edge && near(e, T.filter(q => !q.link && q.size >= 20 && one(q.text).length < 70 && /\p{L}{3}/u.test(q.text)), 60); e.alt = name ? one(name.text) : edge ? 'School logo' : '';
-    } else if (/^partner/i.test(alt)) e.alt = 'Partner logo';
+    } else if (/search/i.test(p.assets?.[e.asset]?.name || '') && e.w < 90) e.alt = 'Search';
+    else if (/^partner/i.test(alt)) e.alt = 'Partner logo';
     else if (group) { const q = e.link && near(e, L.filter(q => (q.type === 'text' || q.type === 'button') && q.text?.trim() && (!e.cd || !q.cd || q.cd[0] === e.cd[0] && q.cd[1] === e.cd[1])), 120); e.alt = q ? one(q.text).slice(0, 80) : e.link ? 'Link' : ''; }
+  }
+}
+// Карточка другого вида (логотип на плашке вместо фото) стоит в ряду, но в набор не попала: на телефоне её было не увидеть.
+// Находим её по месту и размеру подписей и ставим в набор на своё место. Плашка с логотипом становится одной картинкой.
+function adopt(s, p) {
+  const L = s.els || [], px = (a, b) => Math.abs(a - b), free = e => !e.cd && !e.ctl && !e.link && !e.hidden && shown(e, 'd');
+  for (const k of new Set(L.filter(e => e.ctl?.[1] && e.ctl[0] !== 'pause').map(e => e.ctl[1]))) for (let go = 0; go < 4; go++) {
+    const A = L.filter(e => e.cd?.[0] === k), ids = [...new Set(A.map(e => e.cd[1]))].sort((a, b) => a - b); if (ids.length < 2) break; let hit = null;
+    for (const n of ids) {
+      const R = A.filter(e => e.cd[1] === n && shown(e, 'd')), T = R.filter(e => e.type === 'text'), P_ = R.filter(e => e.type === 'image'), I = P_.length > 1 ? P_.filter(e => /^p/.test(e.cd[2])) : P_; if (T.length < 2 || I.length > 1 || P_.length && !I.length) continue;
+      const like = (r, q) => q.type === 'text' && free(q) && ['t', 'm'].some(v => !shown(q, v)) && px(q.w, r.w) < r.w * .08 && px(q.size, r.size) < 2.5;
+      for (const q of L.filter(q => like(T[0], q) && (px(q.x, T[0].x) > T[0].w * .6 || px(q.y, T[0].y) > 60))) {
+        const dx = q.x - T[0].x, dy = q.y - T[0].y, rest = T.slice(1).map(r => L.find(z => z !== q && like(r, z) && px(z.x - r.x, dx) < 8 && px(z.y - r.y, dy) < 75)); if (rest.some(z => !z)) continue; const got = [[T[0], q], ...T.slice(1).map((r, i) => [r, rest[i]])]; let plate = null, mark = null;
+        if (I.length) {
+          const r = I[0], same = z => free(z) && px(z.x - r.x, dx) < 8 && px(z.y - r.y, dy) < 50 && px(z.w, r.w) < 10 && px(z.h, r.h) < 18, pic = L.find(z => z.type === 'image' && same(z));
+          if (pic) got.push([r, pic]); else { plate = L.find(z => z.type === 'box' && same(z)); if (!plate) continue; const on = L.filter(z => z !== plate && free(z) && z.type === 'image' && z.x >= plate.x - 2 && z.y >= plate.y - 2 && z.x + z.w <= plate.x + plate.w + 2 && z.y + z.h <= plate.y + plate.h + 2); if (on.length !== 1) continue; mark = on[0]; got.push([r, plate]); }
+        }
+        hit = { got, plate, mark }; break;
+      }
+      if (hit) break;
+    }
+    if (!hit) break;
+    const { got, plate, mark } = hit;
+    if (plate) {
+      const a = p.assets?.[mark.asset], bg = plate.bg?.[0] === '@' ? p.theme?.[plate.bg.slice(1)] : plate.bg; if (!a?.data || !/^#[0-9a-f]{6}$/i.test(bg || '')) break;
+      const at = `x="${r1(mark.x - plate.x)}" y="${r1(mark.y - plate.y)}" width="${r1(mark.w)}" height="${r1(mark.h)}"`, id = uid(), svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${r1(plate.w)} ${r1(plate.h)}"><rect width="100%" height="100%" fill="${bg}"/><image ${at} href="data:${a.mime};base64,${a.data}"/></svg>`;
+      p.assets[id] = { name: 'logo-card.svg', kind: 'image', mime: 'image/svg+xml', data: btoa(svg), w: Math.round(plate.w), h: Math.round(plate.h), ...(plate.bg[0] === '@' ? { tint: plate.bg.slice(1) } : {}) };
+      for (const f of ['bg', 'bw', 'bc']) delete plate[f]; for (const v of ['t', 'm']) if (plate.o?.[v]) delete plate.o[v].bg; Object.assign(plate, { type: 'image', asset: id, fit: 'cover', alt: mark.alt || '' }); s.els = L.filter(z => z !== mark); L.splice(L.indexOf(mark), 1);
+    }
+    // Номера идут слева направо, как карточки стоят на компьютере. Если прежний порядок другой, новая карточка последняя.
+    const spot = ids.map(n => A.filter(e => e.cd[1] === n && shown(e, 'd'))).map(C => C.length ? [Math.min(...C.map(e => e.y)), Math.min(...C.map(e => e.x))] : [1e9, 1e9]), me = [Math.min(...got.map(g => g[1].y)), Math.min(...got.map(g => g[1].x))], row = spot.every(q => px(q[0], me[0]) < 75) && spot.every((q, i) => !i || q[1] > spot[i - 1][1]), col = !row && spot.every((q, i) => px(q[0], me[0]) > 60 && (!i || q[0] > spot[i - 1][0] + 40)), at = row ? spot.filter(q => q[1] < me[1]).length : col ? spot.filter(q => q[0] < me[0]).length : ids.length;
+    for (const e of A) { const i = ids.indexOf(e.cd[1]); e.cd = [k, i >= at ? i + 1 : i, ...e.cd.slice(2)]; } for (const [r, q] of got) q.cd = [k, at, ...r.cd.slice(2)];
+  }
+}
+// Плашка под логотипом берёт цвет сайта. Сменился цвет сайта, меняется и она.
+function retint(p) { for (const a of Object.values(p.assets || {})) { const c = a.tint && p.theme?.[a.tint]; if (!c || !/^#[0-9a-f]{6}$/i.test(c)) continue; const x = atob(a.data), y = x.replace(/(<rect width="100%" height="100%" fill=")#[0-9a-f]{6}/i, (_, h) => h + c); if (y !== x) a.data = btoa(y); } }
+// Стрелки листают набор, у которого на этом экране есть спрятанные карточки, а не соседний, где видно всё.
+function aim(s) {
+  const L = s.els || [], sets_ = {}; for (const e of L) if (e.cd && !/^(tabs?|nav)/i.test(e.cd[0])) ((sets_[e.cd[0]] ||= {})[e.cd[1]] ||= []).push(e);
+  const part = (k, v) => { const C = Object.values(sets_[k] || {}), on = C.filter(c => c.some(e => shown(e, v))); return on.length > 0 && on.length < C.length; }, driven = (k, v, but) => L.some(e => e !== but && e.ctl?.[1] === k && e.ctl[0] !== 'pause' && shown(e, v));
+  for (const e of L.filter(e => /^(next|prev|pair)$/.test(e.ctl?.[0]) && sets_[e.ctl[1]])) {
+    const V = ['d', 't', 'm'].filter(v => shown(e, v)); if (!V.length || V.some(v => part(e.ctl[1], v))) continue;
+    const to = Object.keys(sets_).filter(k => k !== e.ctl[1] && V.some(v => part(k, v) && !L.some(q => q !== e && q.ctl?.[1] === k && q.ctl[0] === e.ctl[0] && shown(q, v)))); if (!to.length) continue;
+    const v = V.find(v => to.some(k => part(k, v))), g = q => v === 'd' ? q : { ...q, ...over(q, v) }, a = g(e), far = k => Math.min(...Object.values(sets_[k]).flat().filter(q => shown(q, v)).map(q => { const b = g(q); return Math.hypot(Math.max(0, b.x - a.x - a.w, a.x - b.x - b.w), Math.max(0, b.y - a.y - a.h, a.y - b.y - b.h)); }));
+    const best = to.sort((x, y) => far(x) - far(y))[0]; if (far(best) < 260) e.ctl = [e.ctl[0], best];
   }
 }
 // Стрелки листают только одинаковые карточки. Кнопки из разных мест и карточки другого вида в один набор не входят.

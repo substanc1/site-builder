@@ -675,7 +675,7 @@ enum Library {
 }
 
 @MainActor final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, NSWindowDelegate {
-    var window: NSWindow!, web: WKWebView!
+    var window: NSWindow!, web: WKWebView!, shelf: Shelf!
     var current: URL?, pending: URL?, ready = false, quitting = false, restart = false
     let updater = Updater(), folder = Folder()
     let editor = Bundle.main.resourceURL!.appendingPathComponent("editor")
@@ -710,7 +710,9 @@ enum Library {
         window.minSize = NSSize(width: 1100, height: 700)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentView = web
+        shelf = Shelf(editor: web)
+        shelf.tell = { [weak self] n, a in self?.send(n, a) }
+        window.contentView = shelf.view
         window.center()
         window.setFrameAutosaveName("main")
         #if SELFTEST
@@ -853,10 +855,18 @@ enum Library {
         case "capture":
             guard let u = webURL(b["url"]) else { throw Fail("неверный адрес") }
             return try await Capture().run(u, show: b["show"] as? Bool ?? false)
+        case "look": return try await Eyes.look(b["data"])
+        case "cut": return try await Eyes.cut(b["data"])
+        case "saveFiles": return try await saveFiles(b["files"] as? [[String: Any]] ?? [])
         case "xd": return try await XD.load(b["url"] as? String ?? "")
         case "font": return try await Fonts.load(b["family"] as? String ?? "", b["weight"] as? Int ?? 400, b["italic"] as? Bool ?? false)
         case "theme": theme(b["v"] as? String)
+        case "shelf": if b["close"] as? Bool == true { shelf.hide() } else { shelf.open(b["q"] as? String ?? "") }
+        case "shelfDrop": shelf.drop(b["y"] as? Double)
         #if SELFTEST
+        case "shelfJs": return try await shelf.web?.callAsyncJavaScript(text, arguments: [:], in: nil, contentWorld: .world(name: "shelf"))
+        case "viewShot": let v = window.contentView!; if let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("\(name).png")) }
+        case "shelfShot": if let w = shelf.web, let i = try? await w.takeSnapshot(configuration: nil), let t = i.tiffRepresentation { try? NSBitmapImageRep(data: t)?.representation(using: .jpeg, properties: [.compressionFactor: 0.8])?.write(to: URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("\(name).jpg")) }
         case "shot": // промежуточный снимок окна для проверки
             if let i = try? await web.takeSnapshot(configuration: nil), let t = i.tiffRepresentation { try? NSBitmapImageRep(data: t)?.representation(using: .jpeg, properties: [.compressionFactor: 0.8])?.write(to: URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("s-\(name).jpg")) }
         #endif
@@ -870,6 +880,31 @@ enum Library {
     func webURL(_ v: Any?) -> URL? {
         guard let s = v as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host != nil else { return nil }
         return u
+    }
+    /// Один файл сохраняем под выбранным именем, несколько складываем в выбранную папку. Чужие файлы там не трогаем.
+    func saveFiles(_ files: [[String: Any]]) async throws -> Any? {
+        let L: [(String, Data)] = files.compactMap { f in
+            guard let n = f["name"] as? String, let d = Data(base64Encoded: f["data"] as? String ?? "") else { return nil }
+            return (n.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-"), d)
+        }
+        guard let one = L.first else { throw Fail("нечего сохранять") }
+        if L.count == 1 {
+            guard let u = await askSave(one.0, one.0.hasSuffix(".svg") ? .svg : one.0.hasSuffix(".jpg") ? .jpeg : .png) else { return nil }
+            try one.1.write(to: u); return u.lastPathComponent
+        }
+        #if SELFTEST
+        let dir = URL(fileURLWithPath: CommandLine.arguments[2])
+        #else
+        let p = NSOpenPanel()
+        (p.canChooseFiles, p.canChooseDirectories, p.canCreateDirectories, p.prompt) = (false, true, true, "Сохранить сюда")
+        guard await p.beginSheetModal(for: window) == .OK, let dir = p.url else { return nil }
+        #endif
+        for (n, d) in L {
+            var u = dir.appendingPathComponent(n), i = 2
+            while FileManager.default.fileExists(atPath: u.path) { u = dir.appendingPathComponent("\((n as NSString).deletingPathExtension)-\(i).\((n as NSString).pathExtension)"); i += 1 }
+            try d.write(to: u)
+        }
+        return dir.lastPathComponent
     }
     func askSave(_ name: String, _ type: UTType) async -> URL? {
         #if SELFTEST
@@ -1031,6 +1066,9 @@ enum Library {
         NSApp.windowsMenu = w
     }
 }
+
+// Отдельный процесс для распознавания: окна и меню ему не нужны.
+if CommandLine.arguments.dropFirst().first == "--eyes" { Eyes.child(CommandLine.arguments) }
 
 MainActor.assumeIsolated {
     let app = NSApplication.shared, delegate = App()

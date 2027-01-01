@@ -1,0 +1,27 @@
+/* Окно разбора картинки */
+#see{position:fixed;inset:0;z-index:32;display:flex;flex-direction:column;background:var(--bg)}
+.see-top{display:flex;align-items:center;gap:12px;height:48px;flex:none;padding:0 12px 0 16px;background:var(--pan);border-bottom:1px solid var(--line)}
+.see-top h1{margin:0;font:600 17px/1 var(--serif);letter-spacing:-.01em;white-space:nowrap}
+.see-name{min-width:0;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.see-main{flex:1;min-height:0;display:flex}
+.see-view{flex:1;min-width:0;overflow:auto;padding:24px}
+.see-page{position:relative;margin:0 auto;box-shadow:var(--sh2);cursor:crosshair;touch-action:none;background:#fff}
+.see-page canvas{position:absolute;inset:0;width:100%;height:100%}
+.see-over{position:absolute;inset:0}
+.see-i{position:absolute;min-height:0;padding:0;border:0;border-radius:2px;background:none;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(44,71,224,.35);transition:none}
+.see-i:hover,.see-i:active{background:rgba(44,71,224,.14);box-shadow:inset 0 0 0 2px #2c47e0}
+.see-i.on{background:rgba(44,71,224,.2);box-shadow:inset 0 0 0 2px #2c47e0,0 0 0 1px #fff}
+.see-area{position:absolute;pointer-events:none;border:2px dashed #2c47e0;background:rgba(44,71,224,.1);box-shadow:0 0 0 1px #fff}
+.see-side{width:288px;flex:none;overflow:auto;padding:16px;background:var(--pan);border-left:1px solid var(--line)}
+.see-side section+section{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.see-side h3{margin-top:0}.see-side .wide{margin-bottom:6px}.see-side .grid{margin-bottom:6px}
+.see-sum{margin:0 0 10px}.see-quiet{background:none;color:var(--dim)}
+.see-pre{display:grid;place-items:center;max-height:150px;margin-bottom:8px;padding:8px;border-radius:var(--r2);background:repeating-conic-gradient(var(--fill) 0 25%,var(--card) 0 50%) 0 0/16px 16px;overflow:hidden}
+.see-pre canvas{max-width:100%;max-height:134px}
+.see-blocks{display:flex;flex-direction:column;gap:4px;margin-top:8px}.see-blocks>div{display:flex;gap:4px}
+.see-blocks button:first-child{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.see-busy{margin:auto;display:flex;align-items:center;gap:12px;color:var(--dim)}
+.see-busy i{width:20px;height:20px;border:2px solid var(--line);border-top-color:var(--ink);border-radius:50%;animation:see-turn .8s linear infinite}
+@keyframes see-turn{to{transform:rotate(1turn)}}
+#see.work .see-side,#see.work .see-page{pointer-events:none;opacity:.7}
+@media(max-width:900px){.see-side{width:248px}}

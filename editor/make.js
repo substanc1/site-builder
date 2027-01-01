@@ -105,7 +105,7 @@ const Make = (() => {
     const m = mapper(p.theme, to), paint = o => { for (const k of ['color', 'bg', 'bc', 'shadow', 'flt', 'gt']) if (o[k]) o[k] = m.css(o[k]); };
     for (const a of Object.values(p.assets)) if (a.mime === 'image/svg+xml' && !/logo/i.test(a.name)) try { const t = decodeURIComponent(escape(atob(a.data))), n = m.svg(t); if (n !== t) a.data = btoa(unescape(encodeURIComponent(n))); } catch { }
     for (const s of p.sections) { for (const o of [s, ...DEV.map(v => s.o?.[v]).filter(Boolean)]) { paint(o); if (o.menu?.ink) o.menu.ink = m.css(o.menu.ink); if (o.menu?.bg) o.menu.bg = m.css(o.menu.bg); } for (const e of s.els) for (const o of [e, e.hv, ...(Array.isArray(e.rt) ? e.rt : []), ...DEV.map(v => e.o?.[v])]) if (o) paint(o); }
-    p.theme = to; for (const s of p.sections) legible(s, to, p.assets); return p;
+    p.theme = to; retint(p); for (const s of p.sections) legible(s, to, p.assets); return p;
   }
   // Текст на новом фоне должен читаться.
   function legible(s, theme, assets) {

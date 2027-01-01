@@ -159,19 +159,19 @@ bar();
 
 // ——— Боковые панели: ширина и сворачивание, всё запоминается ———
 const Panes = (() => {
-  const LIM = { L: { min: 304, max: 620, def: 324, off: 62 }, R: { min: 264, max: 520, def: 268, off: 0 } }, MID = 400, st = { L: 324, R: 268, sL: false, sR: false }, B = document.body;
+  const LIM = { L: { min: 304, max: 620, def: 324, off: 62 }, R: { min: 264, max: 520, def: 268, off: 0 } }, MID = 400, st = { L: 324, R: 268, sL: false, sR: false }, B = document.body; let aside = false; // пока рядом открыт Dribbble, панели свёрнуты
   try { const o = JSON.parse(localStorage.getItem('panes')) || {}; for (const k of 'LR') { if (o[k] > 0) st[k] = clamp(o[k], LIM[k].min, LIM[k].max); st['s' + k] = !!o['s' + k]; } } catch { }
   const save = () => { try { localStorage.setItem('panes', JSON.stringify(st)); } catch { } };
   // В узком окне панели уступают место сайту, но выбранная ширина остаётся в памяти.
   function apply() {
-    let l = st.sL ? LIM.L.off : st.L, r = st.sR ? 0 : st.R, over = l + r + MID - innerWidth;
-    if (over > 0 && !st.sL) { const c = Math.min(over, l - LIM.L.min); l -= c; over -= c; } if (over > 0 && !st.sR) r -= Math.min(over, r - LIM.R.min);
-    B.style.setProperty('--wl', l + 'px'); B.style.setProperty('--wr', r + 'px'); B.classList.toggle('shutL', st.sL); B.classList.toggle('shutR', st.sR);
+    const sL = st.sL || aside, sR = st.sR || aside; let l = sL ? LIM.L.off : st.L, r = sR ? 0 : st.R, over = l + r + MID - innerWidth;
+    if (over > 0 && !sL) { const c = Math.min(over, l - LIM.L.min); l -= c; over -= c; } if (over > 0 && !sR) r -= Math.min(over, r - LIM.R.min);
+    B.style.setProperty('--wl', l + 'px'); B.style.setProperty('--wr', r + 'px'); B.classList.toggle('shutL', sL); B.classList.toggle('shutR', sR);
     const w = l - 87, n = Math.max(1, Math.floor((w + 8) / 208)); B.style.setProperty('--cols', n); B.style.setProperty('--tz', Math.max(.5, ((w - (n - 1) * 8) / n - 8) / 228).toFixed(4));
-    for (const k of 'LR') { const g = $('#grip' + k), b = g.firstElementChild, t = (st['s' + k] ? 'Показать ' : 'Свернуть ') + (k === 'L' ? 'левую' : 'правую') + ' панель'; b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-expanded', !st['s' + k]); g.setAttribute('aria-valuenow', Math.round(k === 'L' ? l : r)); }
+    for (const k of 'LR') { const g = $('#grip' + k), b = g.firstElementChild, t = ((k === 'L' ? sL : sR) ? 'Показать ' : 'Свернуть ') + (k === 'L' ? 'левую' : 'правую') + ' панель'; b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-expanded', !(k === 'L' ? sL : sR)); g.setAttribute('aria-valuenow', Math.round(k === 'L' ? l : r)); }
   }
   const width = (k, w) => { const L = LIM[k]; st['s' + k] = w < L.min * .65; if (!st['s' + k]) st[k] = Math.round(clamp(w, L.min, L.max)); apply(); };
-  const toggle = k => { st['s' + k] = !st['s' + k]; apply(); save(); };
+  const toggle = k => { if (aside) { aside = false; st.sL = k !== 'L'; st.sR = k !== 'R'; } else st['s' + k] = !st['s' + k]; apply(); save(); };
   for (const k of 'LR') {
     const g = $('#grip' + k); g.firstElementChild.innerHTML = icon('back');
     g.addEventListener('pointerdown', ev => {
@@ -186,7 +186,8 @@ const Panes = (() => {
   // Сайт был вписан по ширине, значит вписываем его и в новое место. Свой масштаб не трогаем.
   let last = viewEl.clientWidth; new ResizeObserver(() => { const w = viewEl.clientWidth; if (w < 100 || w === last) return; const z = clamp((last - 48) / PAGE[view], .2, 1), was = last; last = w; if (was < 100 || Math.abs(zoom - z) < .003) { fit(); bar(); } else overlay(); }).observe(viewEl);
   addEventListener('resize', apply); apply();
-  return { toggle, width, shut: k => st['s' + k], st };
+  let had = null; const narrow = on => { if (on && !aside) { had = [st.sL, st.sR]; aside = true; } else if (!on && had) { aside = false; [st.sL, st.sR] = had; had = null; save(); } apply(); };
+  return { narrow, toggle, width, shut: k => st['s' + k], st };
 })();
 // К выделенному: элементы или блок целиком, посередине поля.
 function zoomTo() {
